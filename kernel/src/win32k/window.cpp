@@ -436,6 +436,11 @@ MinMaxInfo min_max_info(Call& c, Window* w) {
     mm.min_track[1] = dp(39);
     mm.max_track[0] = screen_w() + dp(16);
     mm.max_track[1] = screen_h() + dp(16);
+    if (w->view_w && w->bar == kBarWindows) {  // its title bar is above the view
+        mm.max_size[1] += dp(23);
+        mm.max_pos[1] -= dp(23);
+        mm.max_track[1] += dp(23);
+    }
     send_struct(c, w, 0x24 /*WM_GETMINMAXINFO*/, 0, mm);
     return mm;
 }
@@ -1218,6 +1223,11 @@ bool show_window(Call& c, Window* w, u32 cmd) {
         (!minimize && !maximize && cmd != 0 && was && !(normal && (st & (WS_MINIMIZE | WS_MAXIMIZE))))) {
         // Not for SW_SHOW: the shell shows its desktop a second time, when a program may be in front already.
         if (top && cmd != 4 && cmd != 5 && cmd != 7 && cmd != 8) activate(&c, w);
+        return was;
+    }
+    // It fills its view, whose size is the display's to change.
+    if (normal && was && w->view_w && w->viewed && (st & (WS_MINIMIZE | WS_MAXIMIZE)) == WS_MAXIMIZE) {
+        if (cmd != 4) activate(&c, w);
         return was;
     }
     if ((cmd != 0) != was) send_message(c, w, 0x18 /*WM_SHOWWINDOW*/, cmd != 0, 0);

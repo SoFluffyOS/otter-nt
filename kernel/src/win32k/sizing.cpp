@@ -47,6 +47,7 @@ void move_size_loop(Call& c, Window* w, u32 hit, bool keyboard) {
     // A program may ask for it when the button is up again, after a tap on the title bar that it draws. Windows does nothing
     // then. Here the window would go along with the pointer, and have the mouse to itself, with no button to end it.
     if (!keyboard && !(q.keys[1] & 0x80)) return;
+    if (keyboard && w->view_w) return;  // it fills its view
     i32 sx, sy;
     if (keyboard) set_cursor_pos((w->rect().left + w->rect().right) / 2, w->rect().top + dp(12));
     cursor_pos(sx, sy);
@@ -110,6 +111,10 @@ void move_size_loop(Call& c, Window* w, u32 hit, bool keyboard) {
             if (!moved && !keyboard && std::abs(dx) < 4 && std::abs(dy) < 4) {
                 if (done) break;
                 continue;
+            }
+            if (move && w->view_w) {  // it fills its view: the display moves its own window, with the same press
+                if (!done) ask_display(w, kWishMove);
+                break;
             }
             if (maximized && move) {
                 // Dragging a maximized window takes it off the maximized size, under the pointer.

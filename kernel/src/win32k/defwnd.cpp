@@ -344,7 +344,10 @@ u64 def_window_proc(Call& c, Window* w, u32 msg, u64 wp, u64 lp, bool ansi) {
         case 0xF080: track_scroll_bar(c, w, 0, lo16(lp), hi16(lp)); break;
         case 0xF090: track_menu_bar(c, w, true, lo16(lp), hi16(lp), low == 3 ? ' ' : 0); break;
         case 0xF100: track_menu_bar(c, w, false, 0, 0, static_cast<u32>(lp)); break;      // SC_KEYMENU
-        case 0xF120: show_window(c, w, 9); break;                                         // SC_RESTORE
+        case 0xF120:                                                                      // SC_RESTORE
+            if (w->view_w && (w->style() & (WS_MINIMIZE | WS_MAXIMIZE)) == WS_MAXIMIZE) ask_display(w, kWishMaximize);
+            else show_window(c, w, 9);
+            break;
         case 0xF130: shell_task_list(); break;                                            // SC_TASKLIST
         }
         return 0;

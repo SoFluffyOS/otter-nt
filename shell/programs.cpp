@@ -294,10 +294,17 @@ int list_for_android() {
     const std::vector<std::wstring> pinned = pins();
     std::string text = "1\n";  // the format
     for (const Program &p : *all) {
-        if (!p.place.empty() || p.target.empty()) continue;
+        std::wstring target = p.target;
+        if (same(PathFindFileNameW(p.path.c_str()), L"File Explorer.lnk")) {  // leads to a place, which Explorer shows
+            target.assign(MAX_PATH, L'\0');
+            target.resize(GetWindowsDirectoryW(target.data(), MAX_PATH));
+            target += L"\\explorer.exe";
+        } else if (!p.place.empty() || target.empty()) {
+            continue;
+        }
         std::wstring name = p.name;
         std::replace_if(name.begin(), name.end(), [](wchar_t c) { return c < L' '; }, L' ');
-        text += utf8(p.path) + "\t" + utf8(p.target) + "\t" + utf8(name) + "\t" + pixels_of(p.icon);
+        text += utf8(p.path) + "\t" + utf8(target) + "\t" + utf8(name) + "\t" + pixels_of(p.icon);
         const auto pin = std::find_if(pinned.begin(), pinned.end(), [&](const std::wstring &path) { return same(path, p.path); });
         text += "\t" + std::to_string(pin == pinned.end() ? 0 : pin - pinned.begin() + 1) + "\n";
     }

@@ -122,6 +122,9 @@ std::string numbers(char what, std::initializer_list<i32> v) {
 //   q <shape>                   the pointer (IDC_*), 0 for none
 //   c <x> <y> <buttons>         where the pointer is, in screen pixels; buttons: 1 left, 2 right, 4 middle
 //   e | m                       a view's window is gone | was minimized
+//   b <0|1|2> <width> <height>  who draws its title bar: nobody, Windows, which the view leaves out, or the program itself; and
+//                               the size it needs if it has just one, else 0 0
+//   r <1|2>                     its own title bar was dragged: move the display's window with the press | maximize it, or undo that
 // and, for the desktop:
 //   l <hwnd> <1 if minimized><TAB>program<TAB>title   a window, new or changed;  - <hwnd>   it is gone
 //   w <hwnd>                    the window in front, 0 for none;  u <hwnd>   the same, but it has a view
@@ -147,6 +150,9 @@ struct Client {
     bool away = false;  // a view that was not drawn, since nobody saw it
     DrawnCaret drawn;
     bool closed = false, minimized = false;
+    i32 bar = -1, bar_w = 0, bar_h = 0;  // of a view: as last told
+    u8 next_bar = 0;                     // another one, and since when: programs change their frame in steps
+    u64 next_since = 0;
     i32 touch_x = -1, touch_y = -1;
     u32 touch = 0, shape = 1;
     i32 seen_x = -1, seen_y = -1;  // the pointer, as last told: where it is and which buttons are down
@@ -516,6 +522,7 @@ void compose(const Rect& dirty) {
                             subtract(left, r);
                         }
             Rects mine = intersect_with(left, w->rect());
+            if (g_to.view == w->hwnd && w->bar == kBarWindows) mine = intersect_with(mine, without_bar(w));
             if (mine.empty()) continue;
             if (w->has_shape) mine = intersect_all(mine, shifted(Rects(w->shape.begin(), w->shape.end()), w->rect().left, w->rect().top));
             if ((w->layered & ~0x88 && !((w->layered & 7) == 2 && w->alpha == 255)) || see_through(w) || visuals_alone(w)) {
@@ -657,6 +664,27 @@ void look_at(Client& c, std::vector<std::string>& out) {
         const bool minimized = (w->style() & WS_MINIMIZE) != 0;
         if (minimized && !c.minimized) out.push_back("m");
         c.minimized = minimized;
+        if (w->view_w) {
+            if (const u8 bar = title_bar(w); bar == w->bar || bar != c.next_bar) {
+                c.next_bar = bar;
+                c.next_since = now_ms();
+            } else if (now_ms() - c.next_since >= 100) {
+                w->bar = bar;
+                fit_later(w);
+            }
+            i32 fw = 0, fh = 0;
+            if (w->bar == kBarWindows && !(w->style() & (WS_THICKFRAME | WS_MAXIMIZEBOX | WS_MINIMIZE))) {
+                const Rect in = without_bar(w);
+                fw = in.width(), fh = in.height();
+            } else if (minimized) {
+                fw = c.bar_w, fh = c.bar_h;
+            }
+            if (w->bar != c.bar || fw != c.bar_w || fh != c.bar_h) {
+                c.bar = w->bar, c.bar_w = fw, c.bar_h = fh;
+                out.push_back(numbers('b', {c.bar, fw, fh}));
+            }
+            if (const u8 wish = std::exchange(w->wish, u8{0})) out.push_back(numbers('r', {wish}));
+        }
     }
     Rect k, in;
     if (!caret_position(k, &in)) {
@@ -746,8 +774,9 @@ void arrange(std::vector<std::shared_ptr<Client>>& all) {
         } else if (Window* w = window(c->view)) {
             // One that cannot be sized may need more.
             const bool fixed = !(w->style() & (WS_THICKFRAME | WS_MINIMIZE));
-            i32 vw = std::min(kScreenMost, std::max(c->w, fixed ? w->rect().width() : 0));
-            i32 vh = std::min(kScreenMost, std::max(c->h, fixed ? w->rect().height() : 0));
+            const Rect needs = w->bar == kBarWindows ? without_bar(w) : w->rect();
+            i32 vw = std::min(kScreenMost, std::max(c->w, fixed ? needs.width() : 0));
+            i32 vh = std::min(kScreenMost, std::max(c->h, fixed ? needs.height() : 0));
             const i32 room_w = vw, room_h = vh;  // what it needs of the screen
             // Or it wanted a screen of another size, and draws for that.
             if (const Queue* q = display().mode_pid ? find_queue(w->tid) : nullptr; q && q->pid == display().mode_pid && c->w > 0)

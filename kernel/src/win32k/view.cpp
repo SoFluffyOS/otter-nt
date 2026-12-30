@@ -183,6 +183,29 @@ Rect screen_for(Window* w) {
     return Rect{0, 0, screen_w(), screen_h()};
 }
 
+u8 title_bar(Window* w) {
+    const u32 s = w->style();
+    if (w->previous_dpi || (s & WS_MINIMIZE)) return w->bar;  // its client area is not what it will be
+    // Without the style, but with an edge and a maximize box: programs that leave Windows no part of their frame.
+    if ((s & WS_CAPTION) != WS_CAPTION) return (s & WS_THICKFRAME) && (s & WS_MAXIMIZEBOX) ? kBarOwn : kBarNone;
+    return w->client().top - w->rect().top < frame_width(w) + dp(23) ? kBarOwn : kBarWindows;
+}
+
+Rect without_bar(Window* w) {
+    Rect r = w->rect();
+    const i32 b = frame_width(w);
+    r.left += b;
+    r.right -= b;
+    r.bottom -= b;
+    r.top += b + dp(23);
+    return r;
+}
+
+void ask_display(Window* w, u8 wish) {
+    w->wish = wish;
+    display().ev.notify_all();
+}
+
 // Puts a window where it belongs after its view or the screen has another size. On its own thread.
 void fit_window(Call& c, Window* w) {
     if (u32 before = w->previous_dpi) {
@@ -203,7 +226,11 @@ void fit_window(Call& c, Window* w) {
         Rect r = w->rect();
         if (sizes) {
             const i32 b = (w->style() & WS_CAPTION) ? frame_width(w) : 0;
-            r = Rect{-b, (w->style() & WS_CAPTION) ? -b : 0, w->view_w + b, w->view_h + b};
+            // The display's window has a title bar for it: the one that Windows draws is above the view.
+            r = Rect{-b, (w->style() & WS_CAPTION) ? -b - (w->bar == kBarWindows ? dp(23) : 0) : 0, w->view_w + b, w->view_h + b};
+        } else if (w->bar == kBarWindows) {
+            const Rect in = without_bar(w);
+            r = offset(r, std::max(0, (w->view_w - in.width()) / 2) - in.left, std::max(0, (w->view_h - in.height()) / 2) - in.top);
         } else {
             r = offset(r, std::max(0, (w->view_w - r.width()) / 2) - r.left, std::max(0, (w->view_h - r.height()) / 2) - r.top);
         }
@@ -231,7 +258,11 @@ void fit_window(Call& c, Window* w) {
 
 void set_view(Window* w, i32 cx, i32 cy) {
     if (w->view_w == cx && w->view_h == cy) return;
-    if (!w->view_w && cx) ++display().views;
+    if (!w->view_w && cx) {
+        ++display().views;
+        w->bar = title_bar(w);
+        w->wish = 0;
+    }
     if (w->view_w && !cx) --display().views;
     damage(shadow_bounds(w->rect()));
     w->view_w = cx;

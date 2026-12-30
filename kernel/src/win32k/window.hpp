@@ -109,6 +109,8 @@ struct Window {
     // The size of the view that shows this window alone (view.cpp), 0 without one.
     i32 view_w = 0, view_h = 0;
     bool viewed = false, was_free = false;  // it was put there; it was not maximized before
+    u8 bar = 0;   // of one in a view: who draws its title bar, as the display was told (title_bar)
+    u8 wish = 0;  // what its title bar asks of the display's window: kWishMove or kWishMaximize, 0 for nothing
     sstring program;                        // of a top-level window: the path of its process's image
     // The surface.
     u32* surf = nullptr;
@@ -671,6 +673,12 @@ bool in_front_view(Window* w);      // whether it is where the input goes
 Rect screen_for(Window* w);         // what a maximized window without a caption covers
 void set_view(Window* w, i32 cx, i32 cy);  // 0, 0: back to the desktop
 void view_gone(Window* w);          // the window is being destroyed
+// Who draws the title bar: nobody, Windows, or the program itself in its client area.
+constexpr u8 kBarNone = 0, kBarWindows = 1, kBarOwn = 2;
+u8 title_bar(Window* w);
+Rect without_bar(Window* w);        // the window without the frame and the title bar that Windows draws
+constexpr u8 kWishMove = 1, kWishMaximize = 2;
+void ask_display(Window* w, u8 wish);  // for a window in a view: the display's own window is moved or changes its size
 void bring_to_front(u64 view);      // the input is for this view from now on, 0: the desktop
 void fit_later(Window* w);          // has its thread call
 void fit_window(Call& c, Window* w);
