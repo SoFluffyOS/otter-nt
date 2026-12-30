@@ -110,6 +110,7 @@ struct Window {
     i32 view_w = 0, view_h = 0;
     bool viewed = false, was_free = false;  // it was put there; it was not maximized before
     u8 bar = 0;   // of one in a view: who draws its title bar, as the display was told (title_bar)
+    bool unaware = false;  // its program never said that it knows of DPI
     u8 wish = 0;  // what its title bar asks of the display's window: kWishMove or kWishMaximize, 0 for nothing
     sstring program;                        // of a top-level window: the path of its process's image
     // The surface.
@@ -677,7 +678,13 @@ void view_gone(Window* w);          // the window is being destroyed
 constexpr u8 kBarNone = 0, kBarWindows = 1, kBarOwn = 2;
 u8 title_bar(Window* w);
 Rect without_bar(Window* w);        // the window without the frame and the title bar that Windows draws
+// How much larger the display is to show a window in a view, in percent: 100, or more for one laid out in pixels by a program
+// that knows of no DPI. Most of those scale by the size of the font and stay sharp, so only one that came out tiny is.
+i32 enlarged(Window* w);
 constexpr u8 kWishMove = 1, kWishMaximize = 2;
+Window* dialog_of(Window* w);       // the window in a view that w is a dialog of, and is shown with; null: none
+// Moves the place of a dialog to the middle of that view if some of it is outside, or anyway, and says so.
+bool fit_view(Window* w, Rect& r, bool anyway = false);
 void ask_display(Window* w, u8 wish);  // for a window in a view: the display's own window is moved or changes its size
 void bring_to_front(u64 view);      // the input is for this view from now on, 0: the desktop
 void fit_later(Window* w);          // has its thread call
@@ -688,6 +695,7 @@ void fit_window(Call& c, Window* w);
 std::vector<u32> gui_processes();
 
 u32 process_dpi_context();  // misc.cpp
+u32 thread_dpi_context();
 void user32_loaded();
 
 }  // namespace pn::win32k

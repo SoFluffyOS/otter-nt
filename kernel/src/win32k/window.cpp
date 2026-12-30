@@ -116,6 +116,7 @@ Window* new_window(WndClass* k, u32 tid) {
     w->pwnd = heap_alloc(wnd::Size);
     w->f<u16>(wnd::dpi) = w->f<u16>(wnd::dpi + 2) = static_cast<u16>(system_dpi());
     w->f<u32>(wnd::dpiContext) = process_dpi_context();
+    w->unaware = tid && thread_dpi_context() != 0;
     *gp<Window*>(w->pwnd + kBackPointer) = w;
     w->hwnd = handle_alloc(TYPE_WINDOW, w->pwnd, tid ? tid : kCsrssThread);
     w->f<u64>(wnd::pSelf) = w->pwnd;
@@ -1167,6 +1168,7 @@ static Rect minimized_place(Window* w) {
 // buttons of such a window are off the screen, and its edges, too: one that can be sized gets a size and a place that fit, another one a
 // place, unless it is out of sight on purpose. True if they are others.
 bool fit_screen(Window* w, Rect& r) {
+    if (dialog_of(w)) return fit_view(w, r);
     if (!w->top_level() || (w->style() & WS_CAPTION) != WS_CAPTION || (w->exstyle() & WS_EX_TOOLWINDOW) || w->view_w) return false;
     const Rect work = work_area();
     if (!(w->style() & WS_THICKFRAME)) {

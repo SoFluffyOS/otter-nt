@@ -122,8 +122,8 @@ std::string numbers(char what, std::initializer_list<i32> v) {
 //   q <shape>                   the pointer (IDC_*), 0 for none
 //   c <x> <y> <buttons>         where the pointer is, in screen pixels; buttons: 1 left, 2 right, 4 middle
 //   e | m                       a view's window is gone | was minimized
-//   b <0|1|2> <width> <height>  who draws its title bar: nobody, Windows, which the view leaves out, or the program itself; and
-//                               the size it needs if it has just one, else 0 0
+//   b <0|1|2> <width> <height> <percent>  who draws its title bar: nobody, Windows, which the view leaves out, or the program itself; and
+//                               the size it needs, with its dialogs, if it has just one, else 0 0; and how large to show it, 100 for as it is
 //   r <1|2>                     its own title bar was dragged: move the display's window with the press | maximize it, or undo that
 // and, for the desktop:
 //   l <hwnd> <1 if minimized><TAB>program<TAB>title   a window, new or changed;  - <hwnd>   it is gone
@@ -150,7 +150,7 @@ struct Client {
     bool away = false;  // a view that was not drawn, since nobody saw it
     DrawnCaret drawn;
     bool closed = false, minimized = false;
-    i32 bar = -1, bar_w = 0, bar_h = 0;  // of a view: as last told
+    i32 bar = -1, bar_w = 0, bar_h = 0, enlarge = 100;  // of a view: as last told
     u8 next_bar = 0;                     // another one, and since when: programs change their frame in steps
     u64 next_since = 0;
     i32 touch_x = -1, touch_y = -1;
@@ -673,15 +673,20 @@ void look_at(Client& c, std::vector<std::string>& out) {
                 fit_later(w);
             }
             i32 fw = 0, fh = 0;
+            const i32 enlarge = minimized ? c.enlarge : enlarged(w);
             if (w->bar == kBarWindows && !(w->style() & (WS_THICKFRAME | WS_MAXIMIZEBOX | WS_MINIMIZE))) {
                 const Rect in = without_bar(w);
                 fw = in.width(), fh = in.height();
+                // Its dialogs may be larger, and are to be seen whole. One that is enlarged then is so by less.
+                for (Window* k = desktop()->first_child(); k; k = k->next())
+                    if (k->visible() && dialog_of(k) == w)
+                        fw = std::max(fw, k->rect().width()), fh = std::max(fh, k->rect().height());
             } else if (minimized) {
                 fw = c.bar_w, fh = c.bar_h;
             }
-            if (w->bar != c.bar || fw != c.bar_w || fh != c.bar_h) {
-                c.bar = w->bar, c.bar_w = fw, c.bar_h = fh;
-                out.push_back(numbers('b', {c.bar, fw, fh}));
+            if (w->bar != c.bar || fw != c.bar_w || fh != c.bar_h || enlarge != c.enlarge) {
+                c.bar = w->bar, c.bar_w = fw, c.bar_h = fh, c.enlarge = enlarge;
+                out.push_back(numbers('b', {c.bar, fw, fh, enlarge}));
             }
             if (const u8 wish = std::exchange(w->wish, u8{0})) out.push_back(numbers('r', {wish}));
         }
