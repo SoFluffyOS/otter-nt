@@ -6,6 +6,7 @@ This branch, `otter`, is PocketNT at [`a9512cf2`](https://github.com/everettjf/P
 
 - **One title bar.** A window shown on its own leaves out the title bar that Windows draws, and the engine says which programs draw one themselves. Dragging or maximizing with the program's own bar is passed on.
 - **The keyboard.** The hidden text cursor that programs made with Flutter always have no longer counts as a place where text goes. When a window closes, the keyboard goes to the one that is in front where the windows are shown, not to the uppermost one of Windows' own desktop, which nobody sees.
+- **Dark scroll bars** stay dark when their window comes to the front. Windows' theme drew light ones over them.
 - **Tiny programs.** The engine says how much larger to show a program that lays out its window in pixels.
 - **Sizes.** A window that gets several sizes in a row ends with the last one. The engine says how small a program's window can get, and how large one of fixed size is, so that it can be shown whole. A new scale takes effect while programs run.
 - **Games and the mouse.** A pointer with an empty picture, as games made with SDL have it, counts as hidden. A press somewhere else than the pointer was moves the pointer there first. The time of a message is on the clock of `GetTickCount` also after the device slept: SDL leaves out moves that look older than its last `SetCursorPos`, so in its games the mouse did nothing.

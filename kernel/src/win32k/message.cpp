@@ -1432,10 +1432,16 @@ void set_focus(Call& c, Window* w) {
     if (h) window_event(EVENT_FOCUS, h, -4 /*OBJID_CLIENT*/);
 }
 
+// Tells w that it is active now, or no longer. uxtheme takes that for a reason to draw the frame with its own scroll bars.
+static void tell_active(Call& c, Window* w, bool active, u64 other) {
+    send_message(c, w, 0x86 /*WM_NCACTIVATE*/, active, other);
+    if (!w->dead && !w->frame_ours) draw_scroll_bars(w);
+}
+
 void deactivate(Call& c, Queue& q, u64 by) {
     u64 old = q.active;
     if (Window* o = window(old)) {
-        send_message(c, o, 0x86 /*WM_NCACTIVATE*/, 0, by);
+        tell_active(c, o, false, by);
         if (!o->dead) send_message(c, o, 0x06 /*WM_ACTIVATE*/, 0, by);
         Window* n = window(by);
         if (!o->dead && (!n || n->pid != o->pid)) send_message(c, o, 0x1C /*WM_ACTIVATEAPP*/, 0, n ? n->tid : 0);
@@ -1479,7 +1485,7 @@ void activate(Call* c, Window* w, bool mouse) {
             push_sent(*b, Sent::Deactivate, 0, 0, h, 0);
         }
     if (Window* o = window(old); o && old != h) {
-        send_message(*c, o, 0x86 /*WM_NCACTIVATE*/, 0, h);
+        tell_active(*c, o, false, h);
         if (!o->dead) send_message(*c, o, 0x06 /*WM_ACTIVATE*/, 0, h);
         if (w->dead) return;
     }
@@ -1488,7 +1494,7 @@ void activate(Call* c, Window* w, bool mouse) {
     raise_window(w);
     sync_cti(*c, q);
     if (before != q.tid && other_pid != q.pid) send_message(*c, w, 0x1C /*WM_ACTIVATEAPP*/, 1, before);
-    if (!w->dead) send_message(*c, w, 0x86, 1, old);
+    if (!w->dead) tell_active(*c, w, true, old);
     if (!w->dead) send_message(*c, w, 0x06, (mouse ? 2 : 1) | ((w->style() & WS_MINIMIZE) ? 0x10000 : 0), old);
     if (q.active == h && !w->dead) {
         Window* f = window(q.focus);
@@ -1530,7 +1536,7 @@ NTSYS(NtUserZapActiveAndFocus) {
     if (q.focus) set_focus(c, nullptr);
     if (Window* w = window(q.active)) {
         q.active = 0;
-        send_message(c, w, 0x86 /*WM_NCACTIVATE*/, 0, 0);
+        tell_active(c, w, false, 0);
         if (!w->dead) send_message(c, w, 0x06 /*WM_ACTIVATE*/, 0, 0);
         publish_foreground();
         sync_cti(c, q);
