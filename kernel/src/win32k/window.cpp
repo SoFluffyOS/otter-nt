@@ -241,13 +241,24 @@ bool can_activate(Window* w) {
            !(w->exstyle() & 0x08000000 /*WS_EX_NOACTIVATE*/) && !w->server_proc;
 }
 
+// The uppermost window that may have the keyboard next. With windows in views of their own the one the user sees in front need not be the
+// uppermost one: it comes first.
+template <typename Fits>
+Window* next_in_front(const Fits& fits) {
+    if (display().front)
+        for (Window* k = desktop()->first_child(); k; k = k->next())
+            if (can_activate(k) && in_front_view(k) && fits(k)) return k;
+    for (Window* k = desktop()->first_child(); k; k = k->next())
+        if (can_activate(k) && fits(k)) return k;
+    return nullptr;
+}
+
 // w is going away or being hidden: another window takes over.
 void activate_next(Call* c, Window* w) {
     Window* to = nullptr;
     for (Window* o = w->owner(); o && !to; o = o->owner())
         if (can_activate(o)) to = o;
-    for (Window* k = desktop()->first_child(); k && !to; k = k->next())
-        if (k != w && can_activate(k) && !(k->exstyle() & WS_EX_TOOLWINDOW)) to = k;
+    if (!to) to = next_in_front([&](Window* k) { return k != w && !(k->exstyle() & WS_EX_TOOLWINDOW); });
     if (to) activate(c, to);
 }
 
@@ -1029,13 +1040,8 @@ void thread_gone(u32 tid) {
     hooks_gone(tid);
     window_hooks_gone(tid);
     // The keyboard goes to whoever is in front now.
-    if (!foreground_thread()) {
-        for (Window* k = desktop()->first_child(); k; k = k->next()) {
-            if (!can_activate(k) || k->tid == tid) continue;
-            activate(nullptr, k);
-            break;
-        }
-    }
+    if (!foreground_thread())
+        if (Window* next = next_in_front([&](Window* k) { return k->tid != tid; })) activate(nullptr, next);
 }
 
 // A window is shown and comes to the front, unless another program came there meanwhile: w has been in front, and its thread is yet to hear that it
