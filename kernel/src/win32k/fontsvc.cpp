@@ -161,6 +161,9 @@ NTSYS(NtGdiGetCharABCWidthsW) {
         u32 ch = chars ? gp<u16>(chars)[i] : first + i;
         const Glyph& g = flags & 2 ? f->glyph_by_id(static_cast<u16>(ch)) : f->glyph(ch);
         i32 a = g.ink_width ? g.ink_left : 0, b = g.ink_width ? g.ink_width : g.advance;
+        // The soft edge of an "f" or a "j" that is a single pixel over its place: Windows would have fitted it in.
+        if (a == -1 && b > 1) a = 0, --b;
+        if (g.advance - a - b == -1 && b > 1) --b;
         i32 v[3] = {a, b, g.advance - a - b};
         for (int k = 0; k < 3; ++k) {
             if (flags & 1) gp<i32>(out)[3 * i + k] = v[k];
@@ -426,7 +429,15 @@ NTSYS(NtGdiGetGlyphOutline) {
     if (!f) return 0xFFFFFFFF;
     u32 ch = c.arg32(1), fmt = c.arg32(2);
     const u16 glyph = fmt & 0x80 ? static_cast<u16>(ch) : f->glyph_id(ch);
-    const Glyph& g = f->glyph_by_id(glyph);
+    // The matrix sizes, turns or mirrors the letter: older versions of Skia, as in the browser that a game brings along, ask for each letter
+    // of a large font a quarter as large and upside down.
+    float m[4] = {1, 0, 0, 1};
+    if (c.arg(6))
+        for (u32 i = 0; i < 4; ++i) m[i] = static_cast<float>(*gp<i32>(c.arg(6) + 4 * i)) / 65536;
+    const bool changed = m[0] != 1 || m[1] != 0 || m[2] != 0 || m[3] != 1;
+    const float turn[4] = {m[0], -m[1], -m[2], m[3]};
+    const auto shown = changed ? turned_font(f, turn) : f;
+    const Glyph& g = shown->glyph_by_id(glyph);
     fmt &= 0x7F;
     u32 w = static_cast<u32>(std::max(1, g.width)), h = static_cast<u32>(std::max(1, g.height));
     if (u64 gm = c.arg(3)) {
@@ -434,8 +445,8 @@ NTSYS(NtGdiGetGlyphOutline) {
         *gp<u32>(gm + 4) = h;
         *gp<i32>(gm + 8) = g.left;
         *gp<i32>(gm + 0xC) = g.top;
-        *gp<u16>(gm + 0x10) = static_cast<u16>(g.advance);
-        *gp<u16>(gm + 0x12) = 0;
+        *gp<u16>(gm + 0x10) = static_cast<u16>(std::lround(static_cast<float>(g.advance) * m[0]));
+        *gp<u16>(gm + 0x12) = static_cast<u16>(std::lround(static_cast<float>(g.advance) * m[1]));
     }
     if (fmt == 0) return 1;  // GGO_METRICS
     if (fmt == 2 || fmt == 3) {  // GGO_NATIVE, GGO_BEZIER
