@@ -99,6 +99,70 @@ bool is(const Program &p, const std::wstring &path, int by) {
     return by == 0 ? same(p.path, path) : by == 1 ? !p.target.empty() && same(p.target, path) : same(p.name, stem(path));
 }
 
+static bool ends_in(const std::wstring &path, const wchar_t *extension) { return same(PathFindExtensionW(path.c_str()), extension); }
+
+// Steam's files are UTF-8 text, of names and values in quotes. What the values with this name are.
+static std::vector<std::wstring> steam_values(const std::wstring &path, const wchar_t *name) {
+    std::vector<std::wstring> out;
+    HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return out;
+    std::string raw(std::min<DWORD>(GetFileSize(f, nullptr), 1 << 20), '\0');
+    DWORD n = 0;
+    if (!ReadFile(f, raw.data(), static_cast<DWORD>(raw.size()), &n, nullptr)) n = 0;
+    CloseHandle(f);
+    std::wstring text(n, L'\0');
+    text.resize(n ? MultiByteToWideChar(CP_UTF8, 0, raw.data(), static_cast<int>(n), text.data(), static_cast<int>(n)) : 0);
+    bool wanted = false;
+    for (size_t i = 0; i < text.size(); ++i) {
+        if (text[i] == L'{' || text[i] == L'}') wanted = false;
+        if (text[i] != L'"') continue;
+        std::wstring word;
+        for (++i; i < text.size() && text[i] != L'"'; ++i) {
+            if (text[i] == L'\\' && i + 1 < text.size()) ++i;
+            word += text[i];
+        }
+        if (wanted) out.push_back(word);
+        wanted = !wanted && same(word, name);
+    }
+    return out;
+}
+
+static std::wstring address_of(const std::wstring &shortcut) {
+    wchar_t address[512];
+    GetPrivateProfileStringW(L"InternetShortcut", L"URL", L"", address, ARRAYSIZE(address), shortcut.c_str());
+    return address;
+}
+
+// The folder of the game that Steam starts for this shortcut, with a backslash at its end; nothing for other shortcuts, and for games that are gone.
+static std::wstring game_of(const std::wstring &shortcut) {
+    static constexpr wchar_t kGame[] = L"steam://rungameid/";
+    const std::wstring address = address_of(shortcut);
+    if (!StrStrIW(address.c_str(), kGame)) return {};
+    const std::wstring id = address.substr(std::min(address.size(), ARRAYSIZE(kGame) - 1));
+    if (id.empty() || id.find_first_not_of(L"0123456789") != std::wstring::npos) return {};
+    wchar_t steam[MAX_PATH];
+    DWORD size = sizeof steam;
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath", RRF_RT_REG_SZ, nullptr, steam, &size) != ERROR_SUCCESS) return {};
+    std::vector<std::wstring> libraries = steam_values(std::wstring(steam) + L"\\steamapps\\libraryfolders.vdf", L"path");
+    libraries.push_back(steam);
+    for (std::wstring library : libraries) {
+        std::replace(library.begin(), library.end(), L'/', L'\\');
+        library += L"\\steamapps\\";
+        for (const std::wstring &dir : steam_values(library + L"appmanifest_" + id + L".acf", L"installdir")) {
+            const std::wstring game = library + L"common\\" + dir;
+            if (!dir.empty() && PathIsDirectoryW(game.c_str())) return game + L"\\";
+        }
+    }
+    return {};
+}
+
+static HICON icon_of_game(const std::wstring &shortcut) {
+    wchar_t file[MAX_PATH];
+    GetPrivateProfileStringW(L"InternetShortcut", L"IconFile", L"", file, MAX_PATH, shortcut.c_str());
+    auto icon = *file ? LoadImageW(nullptr, file, IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_LOADFROMFILE) : nullptr;
+    return icon ? static_cast<HICON>(icon) : icon_of(shortcut);
+}
+
 static void add(std::vector<Program> &all, const std::wstring &path, std::wstring name, const std::wstring &target, const std::wstring &place,
                 ULONGLONG made = 0) {
     if (name.empty()) {
@@ -108,7 +172,11 @@ static void add(std::vector<Program> &all, const std::wstring &path, std::wstrin
     }
     for (const Program &p : all)
         if (same(p.name, name)) return;
-    all.push_back({name, path, icon_of(path), place, stem(path) + L" " + stem(target), target, made});
+    all.push_back({name, path, ends_in(path, L".url") ? icon_of_game(path) : icon_of(path), place, stem(path) + L" " + stem(target), target, made});
+}
+
+static ULONGLONG made(const WIN32_FIND_DATAW &f) {
+    return static_cast<ULONGLONG>(f.ftCreationTime.dwHighDateTime) << 32 | f.ftCreationTime.dwLowDateTime;
 }
 
 static void look_in(std::vector<Program> &all, std::vector<std::wstring> &targets, const std::wstring &dir, int depth) {
@@ -120,10 +188,23 @@ static void look_in(std::vector<Program> &all, std::vector<std::wstring> &target
         if (f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
             if (name[0] != L'.' && depth < 4 && !same(name, L"Startup")) look_in(all, targets, path, depth + 1);
         } else if (name.size() > 4 && same(name.substr(name.size() - 4), L".lnk") && leads_somewhere(path, target, place)) {
-            add(all, path, translated(dir, f.cFileName), target, place,
-                static_cast<ULONGLONG>(f.ftCreationTime.dwHighDateTime) << 32 | f.ftCreationTime.dwLowDateTime);
+            add(all, path, translated(dir, f.cFileName), target, place, made(f));
             targets.push_back(target);
+        } else if (ends_in(name, L".url")) {
+            if (target = game_of(path); !target.empty()) add(all, path, stem(path), target, L"", made(f));
         }
+    } while (FindNextFileW(h, &f));
+    FindClose(h);
+}
+
+// Steam asks where a game's shortcut goes, and may leave it on the desktop only.
+static void look_for_games(std::vector<Program> &all, const std::wstring &dir) {
+    WIN32_FIND_DATAW f;
+    HANDLE h = FindFirstFileW((dir + L"\\*.url").c_str(), &f);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        const std::wstring path = dir + L"\\" + f.cFileName, game = game_of(path);
+        if (!game.empty()) add(all, path, stem(path), game, L"", made(f));
     } while (FindNextFileW(h, &f));
     FindClose(h);
 }
@@ -134,6 +215,10 @@ std::vector<Program> *find() {
     for (int folder : {CSIDL_COMMON_PROGRAMS, CSIDL_PROGRAMS}) {
         wchar_t dir[MAX_PATH];
         if (SHGetFolderPathW(nullptr, folder, nullptr, 0, dir) == S_OK) look_in(*all, targets, dir, 0);
+    }
+    for (int folder : {CSIDL_DESKTOPDIRECTORY, CSIDL_COMMON_DESKTOPDIRECTORY}) {
+        wchar_t dir[MAX_PATH];
+        if (SHGetFolderPathW(nullptr, folder, nullptr, 0, dir) == S_OK) look_for_games(*all, dir);
     }
     for (const wchar_t *name : kMore) {
         std::wstring path = system_file(name);
@@ -180,9 +265,10 @@ bool to_desktop(const Program &p) {
     if (SHGetFolderPathW(nullptr, CSIDL_DESKTOPDIRECTORY, nullptr, 0, dir) != S_OK) return false;
     std::wstring name = p.name;
     std::replace_if(name.begin(), name.end(), [](wchar_t c) { return c < L' ' || wcschr(L"\\/:*?\"<>|", c); }, L' ');
-    const std::wstring to = std::wstring(dir) + L"\\" + name + L".lnk";
+    const bool game = ends_in(p.path, L".url");
+    const std::wstring to = std::wstring(dir) + L"\\" + name + (game ? L".url" : L".lnk");
     bool ok = false;
-    if (p.path.size() > 4 && same(p.path.substr(p.path.size() - 4), L".lnk")) {
+    if (game || ends_in(p.path, L".lnk")) {
         ok = CopyFileW(p.path.c_str(), to.c_str(), FALSE);
     } else {
         const bool com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
@@ -206,6 +292,8 @@ void start(const Program &p) {
     if (same(p.place, kRun)) return ui::run_dialog(nullptr);
     if (same(p.place, kControlPanel)) return ui::open(L"explorer.exe", (std::wstring(L"shell:") + kControlPanel).c_str());
     if (same(stem(p.path), L"Administrative Tools")) return ui::open(L"explorer.exe", L"\"shell:Common Administrative Tools\"");
+    // The address itself: opening the file would go through Internet Explorer.
+    if (ends_in(p.path, L".url") && !game_of(p.path).empty()) return ui::open(address_of(p.path).c_str());
     ui::open(p.path.c_str());
 }
 
@@ -286,7 +374,7 @@ static std::string pixels_of(HICON icon) {
     return out;
 }
 
-// A line for each: what to open, the program behind it, the name, the icon, its place among the pinned ones or 0; with tabs between. Places of the shell
+// A line for each: what to open, the program behind it (for a game of Steam the folder it is in, with a backslash at the end), the name, the icon, its place among the pinned ones or 0; with tabs between. Places of the shell
 // are left out: they are no programs, and have no window of their own to wait for.
 int list_for_android() {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);

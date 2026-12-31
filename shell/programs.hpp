@@ -12,7 +12,7 @@ struct Program {
     HICON icon;
     std::wstring place;  // a shortcut to a place of the shell, not to a file: its class id
     std::wstring also;  // what else a search finds it by: the names of its shortcut and its program
-    std::wstring target;  // the program itself, where path is a shortcut to it
+    std::wstring target;  // the program itself, where path is a shortcut to it; for a game of Steam its folder, with a backslash at the end
     ULONGLONG made = 0;  // when the shortcut was, as a FILETIME
 };
 
