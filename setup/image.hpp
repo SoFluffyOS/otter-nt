@@ -23,14 +23,25 @@ public:
     };
     explicit Source(int fd);  // the whole file
     Source(int fd, std::vector<Extent> parts);
-    void read(u64 at, void* to, size_t n) const;
+    virtual ~Source() = default;
+    virtual void read(u64 at, void* to, size_t n) const;
     u64 size() const { return size_; }
 
-private:
-    int fd_;
-    std::vector<Extent> parts_;
+    // Which parts will be read next, about in this order, and which it would have been if nothing were there yet. After each, done_with().
+    virtual void expect(const std::vector<Extent>& parts, const std::vector<Extent>& all) { (void)parts, (void)all; }
+    virtual void done_with(const Extent& part) { (void)part; }
+
+protected:
+    Source() = default;
     u64 size_ = 0;
+
+private:
+    int fd_ = -1;
+    std::vector<Extent> parts_;
 };
+
+// An image that comes in pieces while it is used (pieces.cpp).
+std::unique_ptr<Source> open_pieces(const std::string& dir);
 
 // The file sources/install.wim or .esd of an ISO file; nothing if it is not one.
 bool open_iso(int fd, std::unique_ptr<Source>& found);
@@ -68,8 +79,9 @@ public:
     };
     // Unpacks them with several threads; write() is called from any of them. progress(n) gets the bytes done since
     // the last call and returns whether to go on. packed(n), before the first, says how much of the image it takes.
+    // `all` are the hashes of what would have been wanted if nothing were there yet, if that is not the same.
     void extract(std::vector<Wanted> wanted, int threads, const std::function<bool(u64)>& progress,
-                 const std::function<void(u64)>& packed = {}) const;
+                 const std::function<void(u64)>& packed = {}, const std::vector<Sha1>& all = {}) const;
 
 private:
     enum Format { None, Xpress, Lzx, Lzms };
@@ -90,6 +102,23 @@ private:
     struct HashOf {
         size_t operator()(const Sha1& h) const { return static_cast<size_t>(le64(h.b)); }
     };
+    struct Piece {
+        u64 at;  // in the chunk's unpacked bytes
+        u64 file_at;
+        size_t n;
+        const Wanted* w;
+    };
+    struct Job {
+        const Solid* solid = nullptr;
+        size_t chunk = 0;
+        std::vector<Piece> pieces;
+        const Wanted* alone = nullptr;  // a resource of its own
+        const Resource* r = nullptr;
+        Source::Extent part() const {
+            return alone ? Source::Extent{r->at, r->packed} : Source::Extent{solid->chunks[chunk], solid->chunks[chunk + 1] - solid->chunks[chunk]};
+        }
+    };
+    std::vector<Job> jobs_for(const std::vector<Wanted>& wanted) const;
     static Resource resource(const u8* p);
     static bool unpack(Format f, const u8* in, size_t in_size, u8* out, size_t out_size);
     std::vector<u8> read_all(const Resource& r) const;

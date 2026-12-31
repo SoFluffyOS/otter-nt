@@ -10,6 +10,7 @@ This branch, `otter`, is PocketNT at [`a9512cf2`](https://github.com/everettjf/P
 - **Sizes.** A window that gets several sizes in a row ends with the last one. The engine says how small a program's window can get, and how large one of fixed size is, so that it can be shown whole. A new scale takes effect while programs run.
 - **Games and the mouse.** A pointer with an empty picture, as games made with SDL have it, counts as hidden. A press somewhere else than the pointer was moves the pointer there first.
 - **Text in games.** The widths of letters are in whole pixels, so games that keep letters in a texture don't show a piece of the next one.
+- **Installing from pieces.** `pntsetup` can take Microsoft's image in pieces while they come, says which ones it needs, and goes on with what a stopped install unpacked.
 - **File Explorer** and the games of Steam are in the list of programs.
 
 `kernel/src/win32k/host.cpp` describes what this adds to the messages between the engine and the app. Please report problems with Otter [to Otter](https://github.com/SoFluffyOS/otter/issues), not to PocketNT.

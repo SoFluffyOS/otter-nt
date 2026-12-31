@@ -2,10 +2,11 @@
 // it on the phone; it works on a computer just as well.
 //
 //   pntsetup list IMAGE                                  the editions, one a line, separated by tabs
-//   pntsetup install IMAGE EDITION OUT [--edge]          makes the root in the directory OUT
+//   pntsetup install IMAGE EDITION OUT [--edge] [--resume]   makes the root in the directory OUT; --resume uses what an earlier try left there
 //   pntsetup verify IMAGE EDITION DIR                    compares files below DIR with those of the image
 //
-// IMAGE may be "-": the file that is open as the standard input. While it works, install writes lines
+// IMAGE may be "-": the file that is open as the standard input. It may also be a directory, which gets the image in pieces from
+// elsewhere: pieces.cpp says how. While it works, install writes lines
 // "total N" and "done N" with numbers of bytes. What went wrong is the last line, after "error ".
 #include <fcntl.h>
 #include <sys/resource.h>
@@ -312,10 +313,10 @@ const Wim::Edition& edition(const Wim& wim, const char* index) {
 
 void unpack(const Entry& root, const Wim& wim, const std::string& out, bool resume = false, const std::string& base = {});
 
-void install(const Wim& wim, const char* index, const std::string& out, bool edge) {
+void install(const Wim& wim, const char* index, const std::string& out, bool edge, bool resume) {
     const Wim::Edition& e = edition(wim, index);
     const std::unique_ptr<Node> image = wim.tree(e.index);
-    unpack(choose(*image, e.language.empty() ? "en-US" : e.language, e.architecture == 9 ? "amd64" : "arm64", edge), wim, out);
+    unpack(choose(*image, e.language.empty() ? "en-US" : e.language, e.architecture == 9 ? "amd64" : "arm64", edge), wim, out, resume);
 }
 
 bool whole(const std::string& path, u64 size, const Sha1& hash) {
@@ -368,6 +369,9 @@ void add(const Wim& wim, const char* index, const std::string& out, const std::s
 void unpack(const Entry& root, const Wim& wim, const std::string& out, bool resume, const std::string& base) {
     std::vector<std::unique_ptr<Output>> files;
     lay_out(root, out, wim, files);
+    std::vector<Sha1> all;
+    if (resume)
+        for (auto& f : files) all.push_back(f->node->hash);
     if (resume) std::erase_if(files, [&](auto& f) {
         return whole(f->path, f->size, f->node->hash) || (!base.empty() && whole(base + f->path.substr(out.size()), f->size, f->node->hash));
     });
@@ -404,7 +408,7 @@ void unpack(const Entry& root, const Wim& wim, const std::string& out, bool resu
     }, [](u64 n) {
         std::printf("packed %llu\n", static_cast<unsigned long long>(n));
         std::fflush(stdout);
-    });
+    }, all);
     for (auto& f : files)
         if (f->left) fail("The image is damaged: %s is not whole.", f->node->name.c_str());
 }
@@ -445,7 +449,7 @@ void verify(const Wim& wim, const char* index, const std::string& dir) {
 int run(int argc, char** argv) {
     const std::string what = argc > 1 ? argv[1] : "";
     if (!((what == "list" && argc == 3) || (what == "add" && (argc == 6 || argc == 7)) || ((what == "install" || what == "verify") && argc >= 5))) {
-        std::fprintf(stderr, "usage: pntsetup list IMAGE\n       pntsetup install IMAGE EDITION OUT [--edge]\n       pntsetup add IMAGE EDITION OUT x86|speech|PART [ROOT]\n"
+        std::fprintf(stderr, "usage: pntsetup list IMAGE\n       pntsetup install IMAGE EDITION OUT [--edge] [--resume]\n       pntsetup add IMAGE EDITION OUT x86|speech|PART [ROOT]\n"
                              "       pntsetup verify IMAGE EDITION DIR\n");
         return 2;
     }
@@ -454,17 +458,22 @@ int run(int argc, char** argv) {
         files.rlim_cur = std::min<rlim_t>(files.rlim_max, 10000);
         setrlimit(RLIMIT_NOFILE, &files);
     }
-    const int fd = std::strcmp(argv[2], "-") == 0 ? 0 : open(argv[2], O_RDONLY | O_CLOEXEC);
-    if (fd < 0) fail("%s cannot be opened: %s.", argv[2], std::strerror(errno));
     std::unique_ptr<Source> source;
-    if (!open_iso(fd, source)) source = std::make_unique<Source>(fd);
+    if (struct stat st{}; stat(argv[2], &st) == 0 && S_ISDIR(st.st_mode)) {
+        source = open_pieces(argv[2]);
+    } else {
+        const int fd = std::strcmp(argv[2], "-") == 0 ? 0 : open(argv[2], O_RDONLY | O_CLOEXEC);
+        if (fd < 0) fail("%s cannot be opened: %s.", argv[2], std::strerror(errno));
+        if (!open_iso(fd, source)) source = std::make_unique<Source>(fd);
+    }
     const Wim wim(std::move(source));
     if (what == "list") {
         for (auto& e : wim.editions())
             std::printf("%d\t%s\t%s\t%s\t%d\t%d\t%s\n", e.index, e.id.c_str(), e.name.c_str(), e.language.c_str(),
                         e.architecture, e.build, e.kind.c_str());
     } else if (what == "install") {
-        install(wim, argv[3], argv[4], argc > 5 && std::strcmp(argv[5], "--edge") == 0);
+        auto option = [&](const char* name) { return std::any_of(argv + 5, argv + argc, [&](const char* a) { return std::strcmp(a, name) == 0; }); };
+        install(wim, argv[3], argv[4], option("--edge"), option("--resume"));
         std::printf("ok\n");
     } else if (what == "add") {
         add(wim, argv[3], argv[4], argv[5], argc > 6 ? argv[6] : "");

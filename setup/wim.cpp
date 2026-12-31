@@ -323,22 +323,8 @@ u64 Wim::size_of(const Sha1& hash) const {
     return it->second.r.size;
 }
 
-void Wim::extract(std::vector<Wanted> wanted, int threads, const std::function<bool(u64)>& progress,
-                  const std::function<void(u64)>& packed) const {
+std::vector<Wim::Job> Wim::jobs_for(const std::vector<Wanted>& wanted) const {
     static const Sha1 none{};
-    struct Piece {
-        u64 at;  // in the chunk's unpacked bytes
-        u64 file_at;
-        size_t n;
-        const Wanted* w;
-    };
-    struct Job {
-        const Solid* solid = nullptr;
-        size_t chunk = 0;
-        std::vector<Piece> pieces;
-        const Wanted* alone = nullptr;  // a resource of its own
-        const Resource* r = nullptr;
-    };
     std::vector<Job> jobs;
     std::unordered_map<u64, size_t> chunk_job;  // run, solid resource and chunk
     for (const Wanted& w : wanted) {
@@ -376,15 +362,27 @@ void Wim::extract(std::vector<Wanted> wanted, int threads, const std::function<b
     }
     // In the order of the file, which its storage likes best.
     std::sort(jobs.begin(), jobs.end(), [](const Job& a, const Job& b) {
-        auto at = [](const Job& j) { return j.alone ? j.r->at : j.solid->chunks[j.chunk]; };
-        return at(a) < at(b);
+        return a.part().at < b.part().at;
     });
+    return jobs;
+}
 
+void Wim::extract(std::vector<Wanted> wanted, int threads, const std::function<bool(u64)>& progress,
+                  const std::function<void(u64)>& packed, const std::vector<Sha1>& all) const {
+    const std::vector<Job> jobs = jobs_for(wanted);
     if (packed) {
-        u64 all = 0;
-        for (const Job& j : jobs) all += j.alone ? j.r->packed : j.solid->chunks[j.chunk + 1] - j.solid->chunks[j.chunk];
-        packed(all);
+        u64 sum = 0;
+        for (const Job& j : jobs) sum += j.part().size;
+        packed(sum);
     }
+    auto parts = [](const std::vector<Job>& of) {
+        std::vector<Source::Extent> e;
+        for (const Job& j : of) e.push_back(j.part());
+        return e;
+    };
+    std::vector<Wanted> whole;
+    for (const Sha1& h : all) whole.push_back({h, {}});
+    file_->expect(parts(jobs), parts(all.empty() ? jobs : jobs_for(whole)));
 
     std::atomic<size_t> next{0};
     std::atomic<bool> stop{false};
@@ -407,6 +405,7 @@ void Wim::extract(std::vector<Wanted> wanted, int threads, const std::function<b
                         done(n);
                         return !stop;
                     });
+                    if (!stop) file_->done_with(j.part());
                     continue;
                 }
                 const Solid& s = *j.solid;
@@ -421,6 +420,7 @@ void Wim::extract(std::vector<Wanted> wanted, int threads, const std::function<b
                     done(p.n);
                     if (stop) break;
                 }
+                if (!stop) file_->done_with(j.part());
             }
         } catch (const Error& e) {
             std::lock_guard lk(mu);
