@@ -109,9 +109,18 @@ void cursors_gone(u32 pid) {
     }
 }
 
+// Games made with SDL hide the pointer with one that has nothing in its picture.
+static bool blank(const Frame& f) {
+    if (f.mask.empty() || f.has_alpha) return false;
+    for (size_t i = 0; i < f.mask.size(); ++i)
+        if (f.mask[i] != 1 || (f.color[i] & 0xFFFFFF)) return false;
+    return true;
+}
+
 u32 cursor_shape(u64 h) {
     if (!h) return 0;
     CurIcon* ci = find(h);
+    if (ci && blank(ci->frame)) return 0;
     return ci && ci->res_id >= 32512 && ci->res_id <= 32651 ? ci->res_id : 1;
 }
 

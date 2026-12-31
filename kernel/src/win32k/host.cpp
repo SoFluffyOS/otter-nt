@@ -674,8 +674,9 @@ void look_at(Client& c, std::vector<std::string>& out) {
             }
             i32 fw = 0, fh = 0;
             const i32 enlarge = minimized ? c.enlarge : enlarged(w);
-            if (w->bar == kBarWindows && !(w->style() & (WS_THICKFRAME | WS_MAXIMIZEBOX | WS_MINIMIZE))) {
-                const Rect in = without_bar(w);
+            const bool bare = w->bar == kBarNone && !(w->style() & (WS_THICKFRAME | WS_MINIMIZE));  // a game's, or one that a program draws all of
+            if (bare || (w->bar == kBarWindows && !(w->style() & (WS_THICKFRAME | WS_MAXIMIZEBOX | WS_MINIMIZE)))) {
+                const Rect in = bare ? w->rect() : without_bar(w);
                 fw = in.width(), fh = in.height();
                 // Its dialogs may be larger, and are to be seen whole. One that is enlarged then is so by less.
                 for (Window* k = desktop()->first_child(); k; k = k->next())
