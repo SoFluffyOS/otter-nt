@@ -108,6 +108,8 @@ struct Window {
     bool maximized_bare = false;  // when it had no caption: it covers the taskbar
     // The size of the view that shows this window alone (view.cpp), 0 without one.
     i32 view_w = 0, view_h = 0;
+    i32 least_w = 0, least_h = 0;  // the smallest view it fits into, if it can be sized
+    bool fitting = false, fit_again = false;
     bool viewed = false, was_free = false;  // it was put there; it was not maximized before
     u8 bar = 0;   // of one in a view: who draws its title bar, as the display was told (title_bar)
     bool unaware = false;  // its program never said that it knows of DPI

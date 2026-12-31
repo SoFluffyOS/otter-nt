@@ -225,8 +225,8 @@ void ask_display(Window* w, u8 wish) {
     display().ev.notify_all();
 }
 
-// Puts a window where it belongs after its view or the screen has another size. On its own thread.
-void fit_window(Call& c, Window* w) {
+// Puts a window where it belongs after its view or the screen has another size.
+static void fit_now(Call& c, Window* w) {
     if (u32 before = w->previous_dpi) {
         w->previous_dpi = 0;
         notify_window_dpi(c, w, before);
@@ -244,9 +244,15 @@ void fit_window(Call& c, Window* w) {
         }
         Rect r = w->rect();
         if (sizes) {
-            const i32 b = (w->style() & WS_CAPTION) ? frame_width(w) : 0;
+            // The frame is out of sight, as that of a maximized window. A program that draws on all of its window has none there.
+            const bool all = w->bar == kBarOwn && std::memcmp(&w->client(), &w->rect(), sizeof(Rect)) == 0;
+            const i32 b = (w->style() & WS_CAPTION) && !all ? frame_width(w) : 0;
             // The display's window has a title bar for it: the one that Windows draws is above the view.
             r = Rect{-b, (w->style() & WS_CAPTION) ? -b - (w->bar == kBarWindows ? dp(23) : 0) : 0, w->view_w + b, w->view_h + b};
+            const MinMaxInfo mm = min_max_info(c, w);
+            if (w->dead) return;
+            w->least_w = std::max(0, mm.min_track[0] - 2 * b);
+            w->least_h = std::max(0, mm.min_track[1] - (r.height() - w->view_h));
         } else if (w->bar == kBarWindows) {
             const Rect in = without_bar(w);
             r = offset(r, std::max(0, (w->view_w - in.width()) / 2) - in.left, std::max(0, (w->view_h - in.height()) / 2) - in.top);
@@ -278,6 +284,15 @@ void fit_window(Call& c, Window* w) {
         const i32 y = std::max(work.top, std::min(r.top, work.bottom - r.height()));
         if (x != r.left || y != r.top) set_window_pos(c, w, 0, x, y, 0, 0, 0x15);
     }
+}
+
+// On its own thread. The next size may come while the program works on this one, as when its window is dragged larger. If it
+// got that one in between, it would go on with the older one afterwards, and stay with it.
+void fit_window(Call& c, Window* w) {
+    w->fit_again = true;
+    if (std::exchange(w->fitting, true)) return;
+    while (!w->dead && std::exchange(w->fit_again, false)) fit_now(c, w);
+    w->fitting = false;
 }
 
 void set_view(Window* w, i32 cx, i32 cy) {

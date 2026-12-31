@@ -122,8 +122,9 @@ std::string numbers(char what, std::initializer_list<i32> v) {
 //   q <shape>                   the pointer (IDC_*), 0 for none
 //   c <x> <y> <buttons>         where the pointer is, in screen pixels; buttons: 1 left, 2 right, 4 middle
 //   e | m                       a view's window is gone | was minimized
-//   b <0|1|2> <width> <height> <percent>  who draws its title bar: nobody, Windows, which the view leaves out, or the program itself; and
-//                               the size it needs, with its dialogs, if it has just one, else 0 0; and how large to show it, 100 for as it is
+//   b <0|1|2> <width> <height> <percent> <width> <height>  who draws its title bar: nobody, Windows, which the view leaves out, or the
+//                               program itself; the size it needs, with its dialogs, if it has just one, else 0 0; how large to show it, 100
+//                               for as it is; and the least that it can be made, 0 0 if it has just one
 //   r <1|2>                     its own title bar was dragged: move the display's window with the press | maximize it, or undo that
 // and, for the desktop:
 //   l <hwnd> <1 if minimized><TAB>program<TAB>title   a window, new or changed;  - <hwnd>   it is gone
@@ -151,7 +152,7 @@ struct Client {
     bool away = false;  // a view that was not drawn, since nobody saw it
     DrawnCaret drawn;
     bool closed = false, minimized = false;
-    i32 bar = -1, bar_w = 0, bar_h = 0, enlarge = 100;  // of a view: as last told
+    i32 bar = -1, bar_w = 0, bar_h = 0, enlarge = 100, least_w = 0, least_h = 0;  // of a view: as last told
     u8 next_bar = 0;                     // another one, and since when: programs change their frame in steps
     u64 next_since = 0;
     i32 touch_x = -1, touch_y = -1;
@@ -728,8 +729,9 @@ void look_at(Client& c, std::vector<std::string>& out) {
             i32 fw = 0, fh = 0;
             const i32 enlarge = minimized ? c.enlarge : enlarged(w);
             const bool bare = w->bar == kBarNone && !(w->style() & (WS_THICKFRAME | WS_MINIMIZE));  // a game's, or one that a program draws all of
-            if (bare || (w->bar == kBarWindows && !(w->style() & (WS_THICKFRAME | WS_MAXIMIZEBOX | WS_MINIMIZE)))) {
-                const Rect in = bare ? w->rect() : without_bar(w);
+            const bool own = w->bar == kBarOwn && !(w->style() & (WS_THICKFRAME | WS_MINIMIZE));
+            if (bare || own || (w->bar == kBarWindows && !(w->style() & (WS_THICKFRAME | WS_MAXIMIZEBOX | WS_MINIMIZE)))) {
+                const Rect in = bare || own ? w->rect() : without_bar(w);
                 fw = in.width(), fh = in.height();
                 // Its dialogs may be larger, and are to be seen whole. One that is enlarged then is so by less.
                 for (Window* k = desktop()->first_child(); k; k = k->next())
@@ -738,9 +740,11 @@ void look_at(Client& c, std::vector<std::string>& out) {
             } else if (minimized) {
                 fw = c.bar_w, fh = c.bar_h;
             }
-            if (w->bar != c.bar || fw != c.bar_w || fh != c.bar_h || enlarge != c.enlarge) {
-                c.bar = w->bar, c.bar_w = fw, c.bar_h = fh, c.enlarge = enlarge;
-                out.push_back(numbers('b', {c.bar, fw, fh, enlarge}));
+            const bool sizes = (w->style() & WS_THICKFRAME) && !fw;
+            const i32 lw = minimized ? c.least_w : sizes ? w->least_w : 0, lh = minimized ? c.least_h : sizes ? w->least_h : 0;
+            if (w->bar != c.bar || fw != c.bar_w || fh != c.bar_h || enlarge != c.enlarge || lw != c.least_w || lh != c.least_h) {
+                c.bar = w->bar, c.bar_w = fw, c.bar_h = fh, c.enlarge = enlarge, c.least_w = lw, c.least_h = lh;
+                out.push_back(numbers('b', {c.bar, fw, fh, enlarge, lw, lh}));
             }
             if (const u8 wish = std::exchange(w->wish, u8{0})) out.push_back(numbers('r', {wish}));
         }
@@ -828,8 +832,8 @@ void arrange(std::vector<std::shared_ptr<Client>>& all) {
     for (auto& c : all) {
         if (!c->known) continue;
         if (!c->view) {
+            if (u32 next = c->new_dpi.exchange(0)) dpi = next;  // also when nobody sees the desktop, but the views
             if (c->hidden || c->w <= 0) continue;
-            if (u32 next = c->new_dpi.exchange(0)) dpi = next;
         } else if (Window* w = window(c->view)) {
             // One that cannot be sized may need more.
             const bool fixed = !(w->style() & (WS_THICKFRAME | WS_MINIMIZE));
@@ -871,6 +875,7 @@ void arrange(std::vector<std::shared_ptr<Client>>& all) {
         sh = std::max(sh, c->h);
     }
     if (sw > 0 && sh > 0) own_screen(std::min(sw, kScreenMost), std::min(sh, kScreenMost), dpi);
+    else if (dpi) resize_screen(screen_w(), screen_h(), dpi);
     const bool other = g_w != screen_w() || g_h != screen_h();
     g_w = screen_w(), g_h = screen_h();
     for (auto& c : all) {
@@ -1295,8 +1300,8 @@ void take_line(const std::string& line, Client* from = nullptr) {
             if (!from->hidden) {
                 from->w = std::clamp(w, 200, kScreenMost);
                 from->h = std::clamp(h, 200, kScreenMost);
-                if (dpi) from->new_dpi = dpi;
             }
+            if (dpi) from->new_dpi = dpi;
             from->view = hwnd;
             if (!from->known) from->known = from->fresh = true;
         }

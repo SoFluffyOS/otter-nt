@@ -1268,6 +1268,11 @@ bool show_window(Call& c, Window* w, u32 cmd) {
     // It fills its view, whose size is the display's to change.
     if (normal && was && w->view_w && w->viewed && (st & (WS_MINIMIZE | WS_MAXIMIZE)) == WS_MAXIMIZE) {
         if (cmd != 4) activate(&c, w);
+        // The button in its own title bar does so after a press there, though some take their time. Others do it to come to the front.
+        const Input& in = input_state();
+        Window* pressed = window(in.click_hwnd);
+        const bool button = pressed && pressed->top() == w && in.click_y < w->client().top + dp(48) && in.click_x > w->client().right - dp(200);
+        if (w->bar == kBarOwn && button && u32(now_ms()) - in.click_time < 4000) ask_display(w, kWishMaximize);
         return was;
     }
     if ((cmd != 0) != was) send_message(c, w, 0x18 /*WM_SHOWWINDOW*/, cmd != 0, 0);
