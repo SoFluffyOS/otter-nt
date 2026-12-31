@@ -2,12 +2,13 @@
 
 **A changed version of [PocketNT](https://github.com/everettjf/PocketNT), made for [Otter](https://github.com/SoFluffyOS/otter), which shows Windows programs in windows of its own.** It is not PocketNT, and PocketNT's authors neither made, checked nor support it. If you want to run Windows programs on your phone, get [PocketNT](https://github.com/everettjf/PocketNT) itself.
 
-This branch, `otter`, is PocketNT at [`b53e4227`](https://github.com/everettjf/PocketNT/commit/b53e4227f37fec3a6cdd0336453417b43b8c1ce9) (2026-12-30) with these changes, made in December 2026. The branch `main` is PocketNT as it is.
+This branch, `otter`, is PocketNT at [`a9512cf2`](https://github.com/everettjf/PocketNT/commit/a9512cf2a8440f021212e385c292f47e2fb120af) (2026-12-31) with these changes, made in December 2026 and January 2027. The branch `main` is PocketNT as it is.
 
 - **One title bar.** A window shown on its own leaves out the title bar that Windows draws, and the engine says which programs draw one themselves. Dragging or maximizing with the program's own bar is passed on.
 - **The keyboard.** The hidden text cursor that programs made with Flutter always have no longer counts as a place where text goes.
 - **Tiny programs.** The engine says how much larger to show a program that lays out its window in pixels.
-- **Dialogs in sight.** A dialog that would be outside its program's window goes to the middle of it.
+- **Sizes.** A window that gets several sizes in a row ends with the last one. The engine says how small a program's window can get, and how large one of fixed size is, so that it can be shown whole. A new scale takes effect while programs run.
+- **Games and the mouse.** A pointer with an empty picture, as games made with SDL have it, counts as hidden.
 - **File Explorer** is in the list of programs.
 
 `kernel/src/win32k/host.cpp` describes what this adds to the messages between the engine and the app. Please report problems with Otter [to Otter](https://github.com/SoFluffyOS/otter/issues), not to PocketNT.
