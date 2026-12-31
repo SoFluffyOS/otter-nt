@@ -1272,7 +1272,7 @@ bool show_window(Call& c, Window* w, u32 cmd) {
         const Input& in = input_state();
         Window* pressed = window(in.click_hwnd);
         const bool button = pressed && pressed->top() == w && in.click_y < w->client().top + dp(48) && in.click_x > w->client().right - dp(200);
-        if (w->bar == kBarOwn && button && u32(now_ms()) - in.click_time < 4000) ask_display(w, kWishMaximize);
+        if (w->bar == kBarOwn && button && tick_count() - in.click_time < 4000) ask_display(w, kWishMaximize);
         return was;
     }
     if ((cmd != 0) != was) send_message(c, w, 0x18 /*WM_SHOWWINDOW*/, cmd != 0, 0);

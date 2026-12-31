@@ -184,6 +184,7 @@ if command -v zig >/dev/null; then
     guest textscale -luser32 -lgdi32
     guest letterwidths -lgdi32
     guest letterpicture -lgdi32
+    guest messagetime -luser32
     guest placement -luser32
     guest taskbar -luser32
     guest hung -luser32 -lshell32

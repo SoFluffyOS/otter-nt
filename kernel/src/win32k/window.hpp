@@ -233,7 +233,7 @@ struct Msg {
     u64 hwnd = 0;
     u32 message = 0;
     u64 wParam = 0, lParam = 0;
-    u32 time = 0;
+    u32 time = 0;  // tick_count(), which programs compare it with; now_ms() stands still while the device sleeps
     i32 x = 0, y = 0;
     bool raw = false;  // a mouse event whose window part (hit test) is still to be asked
     bool still = false;  // not the user has moved the mouse, but the windows under it (look_under_mouse) or a program (mouse_put)

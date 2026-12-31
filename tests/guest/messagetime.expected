@@ -1,0 +1,5 @@
+as GetTickCount says: a message that is posted: yes, a timer's: yes, the mouse's: yes, a key's: yes
+to a hook: a key: yes, a window's event: yes
+after the pointer was put somewhere, a move is newer than that: yes
+exit code 0
+[exit 0]

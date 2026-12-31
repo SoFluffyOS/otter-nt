@@ -366,7 +366,7 @@ void post_input(Window* w, u32 msg, u64 wp, u64 lp) {
     Queue& q = queue_of(w->tid);
     Input& in = input_state();
     if (msg < 0x200) in.typed = now_ms();
-    q.input.push_back(Msg{w->hwnd, msg, wp, lp, static_cast<u32>(now_ms()), in.x, in.y, false});
+    q.input.push_back(Msg{w->hwnd, msg, wp, lp, tick_count(), in.x, in.y, false});
     q.notify(0x1 /*QS_KEY*/);
 }
 
@@ -479,7 +479,7 @@ void key(u8 vk, bool down, bool extended = false, char16_t types = 0, bool injec
         lk.vk = ll_vk;
         lk.scan = scan & 0xFF;
         lk.flags = (is_ext ? 0x01u : 0u) | (injected ? 0x10u : 0u) | (alt ? 0x20u : 0u) | (down ? 0u : 0x80u);
-        lk.time = static_cast<u32>(now_ms());
+        lk.time = tick_count();
         lk.extra = extra;
         lk.target = tgt ? tgt->hwnd : 0;
         lk.legacy_vk = legacy_vk;
@@ -502,7 +502,7 @@ void packet(Window* w, char16_t ch, bool down, u64 extra = 0, Call* call = nullp
     k.vk = k.key = 0xE7;
     k.scan = ch;
     k.flags = 0x10u /*LLKHF_INJECTED*/ | (down ? 0u : 0x80u);
-    k.time = static_cast<u32>(now_ms());
+    k.time = tick_count();
     k.extra = extra;
     k.target = w ? w->hwnd : 0;
     k.legacy_vk = 0xE7 | u64(ch) << 16;
@@ -643,7 +643,7 @@ void pointer(i32 x, i32 y, u32 buttons, const i32* moved = nullptr) {
             m.wParam = mouse_keys();
             return;
         }
-        q.input.push_back(Msg{w->hwnd, msg, mouse_keys(), 0, static_cast<u32>(now_ms()), in.x, in.y, true});
+        q.input.push_back(Msg{w->hwnd, msg, mouse_keys(), 0, tick_count(), in.x, in.y, true});
         q.notify(msg == 0x200 ? 0x2 : 0x4);
     };
     static const struct { u32 bit, down; } kButtons[] = {{1, 0x201}, {2, 0x204}, {4, 0x207}};
@@ -696,7 +696,7 @@ bool hook_mouse(LlMouse m, const Injected* by) {
     const u32 owner = ll_mouse_hook_owner();
     Queue* q = owner ? find_queue(owner) : nullptr;
     if (!q) return false;
-    m.time = static_cast<u32>(now_ms());
+    m.time = tick_count();
     if (by) m.flags = 1 /*LLMHF_INJECTED*/, m.extra = by->extra;
     if (by && by->call.th && static_cast<u32>(by->call.th->tid) == owner) {
         if (!call_ll_mouse_hooks(by->call, m)) deliver_mouse(m);
