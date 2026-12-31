@@ -407,6 +407,10 @@ Glyph render(const FontFile& f, u16 g, float scale, bool bold, bool italic, cons
     gl.width = right - left;
     gl.height = top - bottom;
     if (gl.width <= 0 || gl.height <= 0 || gl.width > 1024 || gl.height > 1024) return Glyph{0, 0, 0, 0, gl.advance, {}};
+    // Windows fits letters to whole pixels, so an "r" seldom reaches over the next letter. Ours have soft edges: a column that is covered less
+    // than half does not count, or most narrow letters would. Games that keep letters in a texture show a piece of the next one then.
+    gl.ink_left = static_cast<i32>(std::floor(minx * scale + 0.5f));
+    gl.ink_width = std::max(1, static_cast<i32>(std::floor(maxx * scale + 0.5f)) - gl.ink_left) + (bold ? 1 : 0);
     // To bitmap space: x right from `left`, y down from `top`.
     auto tx = [&](float x) { return x * scale - left; };
     auto ty = [&](float y) { return top - y * scale; };

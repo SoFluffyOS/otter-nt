@@ -647,6 +647,13 @@ void pointer(i32 x, i32 y, u32 buttons, const i32* moved = nullptr) {
         q.notify(msg == 0x200 ? 0x2 : 0x4);
     };
     static const struct { u32 bit, down; } kButtons[] = {{1, 0x201}, {2, 0x204}, {4, 0x207}};
+    // A press somewhere else than the mouse was, as the first one of a finger in a window: programs made with SDL take the place from
+    // the move before it only.
+    if ((dx || dy) && !moved_only && ((buttons ^ old) & 7)) {
+        in.buttons = old;
+        send(0x200);
+        in.buttons = buttons;
+    }
     bool any = false;
     for (auto& b : kButtons) {
         if (!((buttons ^ old) & b.bit)) continue;

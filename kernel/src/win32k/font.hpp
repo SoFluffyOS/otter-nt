@@ -17,6 +17,7 @@ struct Glyph {
     i32 left = 0, top = 0;      // bitmap origin relative to the pen position on the baseline (top: up)
     i32 advance = 0;            // pixels
     std::vector<u8> alpha;      // width * height coverage, 0..255
+    i32 ink_left = 0, ink_width = 0;  // the letter itself in whole pixels, as ABC widths tell it; 0 wide without one
 };
 
 // The coverage bits of OS/2: Unicode subranges and code pages (FONTSIGNATURE).

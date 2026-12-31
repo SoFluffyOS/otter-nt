@@ -182,6 +182,7 @@ if command -v zig >/dev/null; then
     guest modes -lddraw -ld3d9 -ld3d11 -ldxgi -luser32 -lgdi32
     guest video -ld3d11 -ld3dcompiler_47 -ldxguid -luuid
     guest textscale -luser32 -lgdi32
+    guest letterwidths -lgdi32
     guest placement -luser32
     guest taskbar -luser32
     guest hung -luser32 -lshell32

@@ -160,8 +160,7 @@ NTSYS(NtGdiGetCharABCWidthsW) {
     for (u32 i = 0; i < n; ++i) {
         u32 ch = chars ? gp<u16>(chars)[i] : first + i;
         const Glyph& g = flags & 2 ? f->glyph_by_id(static_cast<u16>(ch)) : f->glyph(ch);
-        // The bitmap has a pixel of margin on each side.
-        i32 a = g.width ? g.left + 1 : 0, b = g.width ? std::max(1, g.width - 2) : g.advance;
+        i32 a = g.ink_width ? g.ink_left : 0, b = g.ink_width ? g.ink_width : g.advance;
         i32 v[3] = {a, b, g.advance - a - b};
         for (int k = 0; k < 3; ++k) {
             if (flags & 1) gp<i32>(out)[3 * i + k] = v[k];
