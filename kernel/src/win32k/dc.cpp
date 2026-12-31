@@ -5,6 +5,7 @@
 #include "../log.hpp"
 #include "../syscall.hpp"
 #include "draw.hpp"
+#include "refresh.hpp"
 #include "window.hpp"
 
 namespace pn::win32k {
@@ -141,6 +142,14 @@ std::shared_ptr<Dc> dc_get(u64 hdc) {
             if (!t->own_picture)
                 base = intersect_with(shifted(visible_region(w, d->whole, d->clip_children, d->clip_siblings), -d->top_x, -d->top_y),
                                       Rect{0, 0, t->surf_w, t->surf_h});
+            // Themes can paint a Basic caption over the composed one using a window DC.
+            // Protect only standard dialog captions, leaving extended clients and menus alone.
+            if (d->whole && w->top_level() && (w->style() & WS_CAPTION) == WS_CAPTION &&
+                w->cls && w->cls->name == u"#32770" && !(w->style() & WS_MINIMIZE)) {
+                const i32 bottom = r.top + frame_width(w) + dp(23);
+                if (w->client().top >= bottom)
+                    subtract(base, offset(Rect{r.left, r.top, r.right, bottom}, -d->top_x, -d->top_y));
+            }
         }
     } else if (d->surface) {
         base.push_back(Rect{0, 0, d->surface->width, d->surface->height});
@@ -439,7 +448,7 @@ NTSYS(NtGdiGetDeviceCaps) {
     case 90: return system_dpi();   // LOGPIXELSY
     case 104: return 0;   // SIZEPALETTE
     case 108: return 24;  // COLORRES
-    case 116: return 60;  // VREFRESH
+    case 116: return i32(refresh_rate());  // VREFRESH
     case 117: return static_cast<u64>(screen()->height);  // DESKTOPVERTRES
     case 118: return static_cast<u64>(screen()->width);   // DESKTOPHORZRES
     case 38: return 0x7E99;  // RASTERCAPS

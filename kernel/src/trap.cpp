@@ -63,8 +63,10 @@ StackGrowth grow_stack(u64 addr) {
         const u64 base = get(0x08, 0x04), limit = get(0x10, 0x08);
         const u64 guaranteed = wow ? *gp<u32>(teb + 0xF78) : *gp<u32>(teb + 0x1748);  // SetThreadStackGuarantee
         MemInfo m;
-        if (page >= limit || limit > base || !as.query(page, m)) continue;
+        if (page >= base || limit > base || !as.query(page, m)) continue;
         const u64 lowest = m.AllocationBase;  // the TEB's DeallocationStack is 0 in a fiber
+        const u64 guard = std::max<u64>(3 * kPage, align_up(guaranteed, kPage) + kPage), floor = lowest + kPage;
+        // Above the limit it is a page that the program protected itself, and the stack grows from there again (_resetstkoflw, Java).
         if (!as.query(limit, m) || m.AllocationBase != lowest || !as.clear_guard(page)) continue;
         auto commit = [&](u64 from, u64 to, u32 prot) {
             u64 size = to - from;
@@ -72,7 +74,6 @@ StackGrowth grow_stack(u64 addr) {
         };
         auto set_limit = [&](u64 v) { wow ? void(*gp<u32>(teb + 0x08) = u32(v)) : void(*gp<u64>(teb + 0x10) = v); };
         if (!commit(page + kPage, limit, PAGE_READWRITE)) return StackGrowth::None;  // guard pages that it jumped over
-        const u64 guard = std::max<u64>(3 * kPage, align_up(guaranteed, kPage) + kPage), floor = lowest + kPage;
         if (page < floor + guard) {  // the rest is for the program to handle that
             commit(floor, page, PAGE_READWRITE);
             set_limit(std::min(floor, page));
@@ -108,9 +109,19 @@ static void dump_and_die(const char* what, siginfo_t* si, ucontext_t* uc) {
 
 static void on_sigsys(int, siginfo_t* si, void* ucv);
 
+// For tests: the way back from a signal leaves the signal stack as it is, as on newer Huawei devices (see probe_signal_stack).
+static const bool g_forgets_stack = std::getenv("POCKETNT_FORGETS_SIGNAL_STACK") != nullptr;
+struct Forgets {
+    ucontext_t* uc;
+    ~Forgets() {
+        if (__builtin_expect(g_forgets_stack, false)) sigaltstack(nullptr, &uc->uc_stack);
+    }
+};
+
 static void on_fault(int sig, siginfo_t* si, void* ucv) {
     ENTER_HOST();
     auto* uc = static_cast<ucontext_t*>(ucv);
+    Forgets forgets{uc};
     if (cpu_service_fault(sig, uc)) return on_sigsys(sig, si, ucv);
     if (cpu_lost_segment(sig, uc)) return;
     const u64 pc = uc_pc(uc);
@@ -139,8 +150,17 @@ static void on_fault(int sig, siginfo_t* si, void* ucv) {
 
 // ---- user-mode callbacks ------------------------------------------------------------------
 
+void jump_mask(Jump& j, bool masked) {
+    j.masked = masked;
+    if (masked) syscall(SYS_rt_sigprocmask, SIG_SETMASK, nullptr, &j.mask, sizeof j.mask);
+}
+void jump_back(const Jump& j) {
+    if (j.masked) syscall(SYS_rt_sigprocmask, SIG_SETMASK, &j.mask, nullptr, sizeof j.mask);
+    pn_back(j.regs);
+}
+
 struct Thread::Callout {
-    sigjmp_buf back;
+    Jump back;
     std::vector<u8> out;
     NTSTATUS status = 0;
 };
@@ -170,6 +190,50 @@ static void set_signal_stack(void* p) {
     if (set_signal_stack_old(ss) != 0) fatal("sigaltstack: %s", strerror(errno));
 }
 
+// The Android side of newer Huawei devices does not bring the signal stack back as a handler returns: one that was disarmed
+// (SS_AUTODISARM) is gone for good, and from the second signal on the handlers would run on the program's own stack, where
+// its callbacks write over them (#471, #673; found by lycoinphanit). Two signals tell. There the stack stays in use while a
+// handler runs, as on a Linux without SS_AUTODISARM, and after a callback the one before it is set again.
+#ifdef __aarch64__
+static u64 g_probed_at;
+static void probe_signal_stack() {
+    if (g_old_signal_stack) return;
+    void* p = new_signal_stack();
+    if (!p) return;
+    struct sigaction sa {}, before {};
+    sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
+    sa.sa_sigaction = [](int, siginfo_t*, void* ucv) {
+        auto* uc = static_cast<ucontext_t*>(ucv);
+        Forgets forgets{uc};
+        g_probed_at = reinterpret_cast<u64>(__builtin_frame_address(0));
+        uc->uc_mcontext.pc += 4;
+    };
+    stack_t ss{}, off{};
+    ss.ss_sp = p;
+    ss.ss_size = kAltStack - kAltStackTop;
+    ss.ss_flags = SS_AUTODISARM;
+    off.ss_flags = SS_DISABLE;
+    if (sigaltstack(&ss, nullptr) == 0) {  // else set_signal_stack finds out
+        sigaction(SIGILL, &sa, &before);
+        for (int i = 0; i < 2; ++i) __asm__ volatile("udf #0" ::: "memory");
+        sigaction(SIGILL, &before, nullptr);
+        if (g_probed_at - reinterpret_cast<u64>(p) >= kAltStack) {
+            g_old_signal_stack = true;
+            PN_INFO("[trap] this Linux does not bring a signal stack back: it stays in use while a handler runs");
+        }
+        sigaltstack(&off, nullptr);
+    }
+    munmap(p, kAltStack);
+}
+#else
+static void probe_signal_stack() {}
+#endif
+
+// After a callback: the stack of who called it, where nobody else brings it back.
+static void signal_stack_back(Thread* th, size_t depth) {
+    if (g_old_signal_stack) set_signal_stack(depth ? th->callout_stacks[depth - 1] : th->altstack);
+}
+
 NTSTATUS user_callback(Call& c, u32 api, const void* in, u32 len, std::vector<u8>* out) {
     Thread* th = c.th;
     if (!th || !g_ntdll.KiUserCallbackDispatcher) return st::NOT_SUPPORTED;
@@ -190,11 +254,12 @@ NTSTATUS user_callback(Call& c, u32 api, const void* in, u32 len, std::vector<u8
     th->callouts.push_back(&co);
     u32 locked = win32k::user_unlock_all();  // user code runs without the user lock
     ucontext_t* call = th->in_call.exchange(nullptr);  // it is in its program for as long
-    if (sigsetjmp(co.back, 1) == 0) {
+    if (JUMP_HERE(co.back, true) == 0) {
         set_signal_stack(th->callout_stacks[depth]);
         cpu_enter_callback(c, sp);
     }
     ENTER_HOST();
+    signal_stack_back(th, depth);
     th->in_call.store(call);
     win32k::user_relock(locked);
     th->callouts.pop_back();
@@ -215,11 +280,12 @@ u64 guest_call(Call& c, u64 fn, std::initializer_list<u64> args) {
     Thread::Callout co;
     th->callouts.push_back(&co);
     u32 locked = win32k::user_unlock_all();  // user code runs without the user lock
-    if (sigsetjmp(co.back, 1) == 0) {
+    if (JUMP_HERE(co.back, true) == 0) {
         set_signal_stack(th->callout_stacks[depth]);
         cpu_enter_function(c, fn, args);
     }
     ENTER_HOST();
+    signal_stack_back(th, depth);
     win32k::user_relock(locked);
     th->callouts.pop_back();
     u64 r = 0;
@@ -235,7 +301,7 @@ NTSYS(NtCallbackReturn) {
     u32 n = c.arg32(1);
     co->status = static_cast<NTSTATUS>(c.arg32(2));
     if (p && n && AddressSpace::get().readable(p, n)) co->out.assign(gp<u8>(p), gp<u8>(p) + n);
-    siglongjmp(co->back, 1);
+    jump_back(co->back);
 }
 
 extern "C" char __executable_start;
@@ -435,6 +501,7 @@ void terminate_thread(const std::shared_ptr<Thread>& th, u32 status) {
 static void on_sigsys(int, siginfo_t* si, void* ucv) {
     ENTER_HOST();
     auto* uc = static_cast<ucontext_t*>(ucv);
+    Forgets forgets{uc};
     if (g_probe && uc_pc(uc) == g_probe) {
         g_probe = 0;
         return;
@@ -456,6 +523,7 @@ static void on_sigsys(int, siginfo_t* si, void* ucv) {
 static void on_stop(int, siginfo_t*, void* ucv) {
     ENTER_HOST();
     auto* uc = static_cast<ucontext_t*>(ucv);
+    Forgets forgets{uc};
     bool in_program = !host_pc(uc_pc(uc));
     if (process().exiting.load(std::memory_order_relaxed)) g_stop_seen.fetch_add(1);
     if (!in_program) return;
@@ -550,6 +618,7 @@ void trap_init() {
     trap_report_init();
     handle_signal(SIGUSR1, on_stop, SA_RESTART);
     for (int s : {SIGSEGV, SIGBUS, SIGILL, SIGTRAP, SIGFPE}) handle_signal(s, on_fault, 0);
+    probe_signal_stack();
     install_seccomp();
 }
 
@@ -607,7 +676,7 @@ u64 next_client_id() {
 }
 
 void run_initial_thread(Thread* th, const Context& ctx) {
-    if (sigsetjmp(th->exit_jmp, 1) == 0) {
+    if (JUMP_HERE(th->exit_jmp, true) == 0) {
         if (th->ending) exit_current_thread(th->ending_status);  // it never began: none of its code runs, which could take locks
         cpu_thread_init(*th);
         cpu_enter_thread(*th, ctx);
@@ -660,7 +729,7 @@ void exit_current_thread(u32 status) {
         ss.ss_flags = SS_DISABLE;
         set_signal_stack_old(ss);
     }
-    siglongjmp(th->exit_jmp, 1);
+    jump_back(th->exit_jmp);
 }
 
 void exit_process(u32 status) {

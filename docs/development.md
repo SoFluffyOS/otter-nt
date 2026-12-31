@@ -3,7 +3,7 @@
 ## Build
 
 This takes a macOS or Linux computer with the Android NDK, SDK build tools, CMake, Ninja,
-[Zig](https://ziglang.org), Python 3 and a JDK.
+[Zig](https://ziglang.org), [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) (for the ARM64EC 64-bit graphics and audio drivers; release builds need it, others fall back to Zig's x64), Python 3 and a JDK.
 
 ```bash
 git clone https://github.com/everettjf/PocketNT.git && cd PocketNT
@@ -111,6 +111,15 @@ adb shell am start -n com.pocketnt.app/.MainActivity --es run notepad.exe
 To see how the app is on a phone whose GPU does not fit, or when there is a new version, start a debug build with
 `--es gpu "no test"` or `--es latest 9.9`.
 
+Both `pntgpu` and `pntvk` can load another Vulkan driver than the phone's, such as Mesa's Turnip for Adreno (`driver/common/vk_loader.cpp`).
+In the app it is imported under *GPU driver* in the menu, into `files/vulkan_drivers`. One that fails the test of `--probe` is not used, and
+neither is one that crashed or hung twice before it had drawn anything: the phone's own is used again, and the menu and the report say why.
+`POCKETNT_VULKAN_DRIVER=/path/to/driver.so` chooses one in a shell; without it nothing is looked for. `POCKETNT_VULKAN_STRICT=1` does without
+the phone's own if that one does not load.
+
+`POCKETNT_VULKAN=1` registers the Vulkan driver for Windows programs (`driver/vkicd`), which is not finished. `POCKETNT_D3D9=warp` has the
+processor draw Direct3D 9.
+
 ```bash
 adb shell "am start -n com.pocketnt.app/.MainActivity --es own 'C:\\Windows\\regedit.exe'"
 ```
@@ -165,6 +174,7 @@ Environment variables for debugging:
 | `POCKETNT_SERVICES=Themes=4,WerSvc=3` | when services start: 2 with Windows, 3 when a program wants them, 4 never |
 | `POCKETNT_GPU_MEMORY=imported` | this way of sharing memory with the GPU and no other: `exported`, `plain`, `dmabuf` or `imported` |
 | `POCKETNT_GPU_CACHE=FILE` | where the pipelines that the GPU's driver has made are kept; without it `rootfs.pipelines`, beside the root |
+| `POCKETNT_GPU_CRASH=N` | for tests: the GPU process crashes while it makes the n-th pipeline, as some drivers do; the next one leaves that pipeline out |
 | `POCKETNT_GPU_SPIRV=DIR` | the SPIR-V of every shader is written there, for `spirv-dis` and `spirv-val` of the NDK |
 | `POCKETNT_GPU_LACKS=null,d24` | the GPU is one without these: `null` descriptors, instance `divisor`, `demote`, 24 bits of depth (`d24`), texels of alpha alone (`a8`), images of three 32-bit numbers (`rgb32`), of four bits a colour in the order that Direct3D has (`4444`), the block formats 1 to 3 (`bc`), 4 and 5 (`rgtc`), 6 and 7 (`bptc`), typed buffers that begin at any 16 bytes (`align`: only at 64), images it can compress (`compression`), vertex buffers that keep their strides (`strides`: older drivers of Mali mix them up), typed buffers of more than 65536 texels in one view (`texels`: PowerVR has no more), geometry shaders (`geometry`: Metal), stream output (`streams`: Metal), draws of as many vertices as were streamed out (`streamed`: Mali), clip distances (`clip`: Mali). `zero`: new images are magenta, which shows who counts on zeros |
 
@@ -185,17 +195,26 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | --- | --- |
 | `graphics` | Windows with Direct3D (both present models, whole frames and parts), Direct2D and DirectWrite, DirectComposition and Windows.UI.Composition: pixels on the screen, with WARP and with the GPU |
 | `gpu` | 53 scenes, drawn with WARP and with the GPU and compared. `gpu.exe SCENE -v` runs one, `gpu.exe -b` measures frame times |
-| `direct3d` | Direct3D 12 (30 frames) and Direct3D 9 in a window, by WARP |
+| `direct3d` | Direct3D 12 (30 frames) by WARP, and Direct3D 9 in a window |
+| `draw9` | 26 scenes with Direct3D 9: fixed stages, shaders of all models, states, formats. Each has to look as WARP draws it. `draw9.exe DIRECTORY` keeps the pictures and measures the speed |
 | `display` | The display through `QueryDisplayConfig` and DXGI and the pace of `WaitForVBlank` |
 | `pace`, `pace_gpu` | Programs that present with a sync interval, in a window and to DirectComposition, draw as many frames as the display shows, and slower ones no fewer than they can: with WARP, and with the GPU |
 | `signed` | Windows' own files are signed: their catalogs, and the database that finds the right one |
 | `layouts` | What the keys of 15 keyboard layouts type, with Shift, AltGr, Caps Lock and accents |
-| `direction` | Editors receive distinct left and right Shift scan codes and key states with Ctrl, and the keyboard stays the same |
-| `langswitch` | Alt+Shift changes the keyboard language and optional Ctrl+Shift cycles keyboards within a language. The focused window hears `WM_INPUTLANGCHANGE` |
+| `direction` | With the Ctrl+Shift switch off, editors receive distinct left and right Shift scan codes and key states with Ctrl, and the keyboard stays the same |
+| `langswitch` | Alt+Shift changes the keyboard language and Ctrl+Right Shift / Ctrl+Left Shift go to the next / previous keyboard. The focused window hears `WM_INPUTLANGCHANGE` |
 | `modes` | Screens of another size: the list, and going there and back through GDI, DirectDraw, Direct3D 9 (32 and 16 bits) and DXGI |
 | `clock` | The performance counter and the precise times, against each other and across threads. `clock.exe x` also measures what asking costs |
 | `timer` | The frequency that the processor says is the one that Windows says, whichever core a program runs on, and locks hold that many threads fight for, as ntdll counts on that frequency there |
 | `sound` | Playing by WASAPI, waveOut, DirectSound and Media Foundation, and what comes out |
+| `wavenames` | A wave device says which audio endpoint it is, as `waveOutMessage` and `waveInMessage` ask |
+| `loopback` | Low-latency WASAPI buffers, loopback capture of what plays, and smooth start/stop ramps |
+| `speech` | Windows speaks a text aloud |
+| `shortdib` | Bitmaps with less memory than their headers say |
+| `stackend` | The end of a stack is an exception that programs can handle |
+| `nesting` | Messages from the kernel inside each other, 60 deep |
+| `fixeddll` | A DLL that can be at one address only gets it |
+| `resample` | Sound at another rate than the device's: a tone comes out as loud as it went in, and no other tone with it |
 | `forms` | A WinForms and a WPF window, compiled on the device: controls act, pixels are right |
 | `msi` | A package made on the device, with a part for 32-bit programs, is installed and removed, also as a program opens it |
 | `changes` | Directory change notifications, file attributes and times |
@@ -216,6 +235,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `textscale` | Text under a world transform that enlarges, as Qt draws it |
 | `owners` | Whose the folders of Windows are, and what users may do there |
 | `folders` | The folders every Windows has are there: the common files, the public ones, the user's |
+| `records` | OLE DB and ADO are there: a table in memory gets three records and sorts them |
 | `packet` | Characters that no key stands for |
 | `typing` | What Android's keyboard types reaches a program with a low-level keyboard hook, as Remote Desktop is, as keys with scan codes |
 | `scrolling` | What a window's scroll bars tell programs, and the list of its properties |
@@ -239,8 +259,10 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `addresses` | Code runs at every address below 4 GB that a program can have it at, in 32-bit programs too |
 | `resources` | Files opened only for their resources, also those for another processor, in 32-bit programs too |
 | `threads` | Suspending, inspecting, redirecting and ending threads |
+| `signals` | Signals while hundreds of threads wait for something else: none is lost, who waits longest is first, and they are as quick as without |
 | `newapc` | APCs for a thread that has just been made run before its own routine |
 | `killed` | Threads are terminated while their code is being translated, and new code still runs |
+| `readback` | x64 code that reads after it has written does not wait for the write, unless the processor is too old for that |
 | `threadends` | Threads leave no memory behind, whichever way they end, so that a 32-bit program does not run out of room for new ones |
 | `earlystop` | Threads can be suspended and looked at from their first moment on, while the processors are busy |
 | `firsthand` | A program that hears of every exception first, as Java does, hears of none from Windows' own libraries |
@@ -264,11 +286,15 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `setcursor` | A program moves the mouse: the window there hears of it, once, and a game that keeps it in the middle is not told without end; a timer and a letter say where the mouse is, and a tooltip comes |
 | `times` | The processor time of processes, threads and jobs, also of those that have ended |
 | `maximize` | `SC_MAXIMIZE` sent to a hidden window, with and without the maximized style |
+| `todesktop` | A hidden child moved to the desktop with `SetParent`: it and the windows raised after it stay behind the topmost ones |
+| `reframe` | A frame that changed: only the frame is painted again, and what is in it where the client area became another one, the program asks for it (`WVR_REDRAW`) or the window has another shape |
 | `style` | The visual style is there when the user is logged on before it is loaded |
 | `themedparts` | A part of a themed frame looks as it does in the whole one: a group box that leaves its text out, a button, the page of a tab |
 | `protect` | Data protected as the first thing in a session, when `lsass.exe` is only starting |
 | `dpi` | What programs are told on a screen with 192 DPI, also those that free user32 and load it again |
 | `look` | What windows and controls look like; pictures stretched and scrolled; regions of polygons |
+| `datagrams` | Datagrams that come at once wait until the program reads them; asking for a socket's events again and again slows nothing down |
+| `refused` | Datagrams to a place where nobody listens: a receive says so, and nothing if the program has turned that off; sends go on |
 
 ```bash
 ./scripts/test_gpu.sh

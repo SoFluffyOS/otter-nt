@@ -127,10 +127,11 @@ std::string numbers(char what, std::initializer_list<i32> v) {
 //   r <1|2>                     its own title bar was dragged: move the display's window with the press | maximize it, or undo that
 // and, for the desktop:
 //   l <hwnd> <1 if minimized><TAB>program<TAB>title   a window, new or changed;  - <hwnd>   it is gone
+//   T <hwnd> <id> <size> <hex><TAB>tip                a Windows tray icon, new or changed;  t <hwnd> <id>   it is gone
 //   w <hwnd>                    the window in front, 0 for none;  u <hwnd>   the same, but it has a view
 //   o <hwnd> <size> <hex>       an icon, BGRA
 //   h 1                         the shell is there, with its taskbar
-//   n <windows>, p <text>, a 1 (a program records), y <0|1> (the screen has to stay on), s <verb> <path>, x <1 to start again>
+//   n <windows>, p <text>, N <title><TAB><body>, a 1 (a program records), y <0|1> (the screen has to stay on), s <verb> <path>, x <1 to start again>
 
 struct Client {
     int fd = -1;
@@ -252,6 +253,9 @@ void show_glass(Window* w, const Rect& r0) {
             const u32* from = w->surf + size_t(y - wr.top) * w->surf_w - wr.left;
             u32* to = frame_pixels() + size_t(y) * g_to.w;
             for (i32 x = r.left; x < r.right; ++x) {
+                // Newly exposed glass has no client pixels yet. Its allocation marker
+                // is not a premultiplied colour and must not be added to the frame.
+                if (from[x] == kUndrawn) continue;
                 u32 f = from[x], back = mix(0, to[x], f >> 24), out = 0;
                 for (int sh : {16, 8, 0}) out |= std::min<u32>(255, (f >> sh & 0xFF) + (back >> sh & 0xFF)) << sh;
                 to[x] = out;
@@ -393,6 +397,15 @@ Rect visible_frame(Window* w) {
 void opaque_window(Window* w, const Rect& r) {
     copy_window(w, r);
     show_glass(w, r);
+    // A WS_EX_NOREDIRECTIONBITMAP window with a DirectComposition overlay has no GDI redirection
+    // bitmap; use DWM's backdrop colour (matching draw_glass) so transparent swapchain pixels never
+    // expose stale or white kUndrawn / WM_ERASEBKGND regions on resize, move, or restore.
+    if (w->over && (w->exstyle() & 0x200000)) {
+        const Rect c = intersect(r, w->client());
+        const u32 back = w->dark ? 0x202020u : 0xFFFFFFu;
+        for (i32 y = c.top; y < c.bottom; ++y)
+            std::fill_n(frame_pixels() + size_t(y) * g_to.w + c.left, c.width(), back);
+    }
     if (w->overlays) lay_over(w, r);
 }
 
@@ -605,10 +618,11 @@ struct Outside {
         bool minimized;
         sstring title;
     };
-    u32 clip = 0;
+    u32 clip = 0, notify_seq = 0;
     i32 count = -1;
     bool records = false, shell = false;
     std::map<u64, Known> windows;
+    std::map<std::pair<u64, u32>, u32> trays;
     void look(std::vector<std::string>& out) {
         if (!ready()) return;
         if (session_has(SLOT_CLIPBOARD) && clipboard_sequence() != clip) {
@@ -648,6 +662,45 @@ struct Outside {
             records = true;
             out.push_back(numbers('a', {1}));
         }
+        Display& d = display();
+        for (u32 i = 0; i < d.tray_count;) {
+            if (!window(d.tray[i].hwnd)) {
+                for (u32 j = i + 1; j < d.tray_count; ++j) d.tray[j - 1] = d.tray[j];
+                --d.tray_count;
+            } else {
+                ++i;
+            }
+        }
+        std::map<std::pair<u64, u32>, u32> seen_trays;
+        for (u32 i = 0; i < d.tray_count; ++i) {
+            const TrayIcon& t = d.tray[i];
+            if (t.hidden) continue;
+            const std::pair<u64, u32> key{t.hwnd, t.id};
+            seen_trays.emplace(key, t.seq);
+            auto old = trays.find(key);
+            if (old != trays.end() && old->second == t.seq) continue;
+            std::vector<u32> px;
+            i32 size = t.icon ? icon_pixels(t.icon, px) : 0;
+            if (!size)
+                if (Window* tw = window(t.hwnd))
+                    for (u64 ic : {tw->icon, tw->cls ? tw->cls->icon : 0, tw->icon_small, tw->cls ? tw->cls->icon_small : 0})
+                        if (ic && !size) size = icon_pixels(ic, px);
+            std::string line = "T " + std::to_string(t.hwnd) + " " + std::to_string(t.id) + " " + std::to_string(size) + " ";
+            static const char kHex[] = "0123456789abcdef";
+            for (u32 v : px)
+                for (int sh = 28; sh >= 0; sh -= 4) line += kHex[v >> sh & 15];
+            line += '\t';
+            line += t.tip;
+            out.push_back(std::move(line));
+        }
+        for (auto& [key, seq] : trays)
+            if (!seen_trays.contains(key))
+                out.push_back("t " + std::to_string(key.first) + " " + std::to_string(key.second));
+        trays = std::move(seen_trays);
+        if (const u32 ns = display().notify_seq.load(); ns != notify_seq) {
+            notify_seq = ns;
+            out.push_back(std::string("N ") + display().notify_title + "\t" + display().notify_body);
+        }
     }
 };
 
@@ -680,7 +733,7 @@ void look_at(Client& c, std::vector<std::string>& out) {
                 fw = in.width(), fh = in.height();
                 // Its dialogs may be larger, and are to be seen whole. One that is enlarged then is so by less.
                 for (Window* k = desktop()->first_child(); k; k = k->next())
-                    if (k->visible() && dialog_of(k) == w)
+                    if (k->visible() && titled_dialog(k) == w)
                         fw = std::max(fw, k->rect().width()), fh = std::max(fh, k->rect().height());
             } else if (minimized) {
                 fw = c.bar_w, fh = c.bar_h;
@@ -1491,6 +1544,10 @@ void end_session(bool restart) {
     display().ev.notify_all();
 }
 
+bool on_desktop() {
+    static const bool on = std::getenv("POCKETNT_DESKTOP_HOST") != nullptr;
+    return on;
+}
 bool theme_loader() { return std::getenv("POCKETNT_THEME_LOADER") != nullptr; }
 
 void want_theme() {

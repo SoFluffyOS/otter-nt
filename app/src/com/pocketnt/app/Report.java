@@ -197,7 +197,7 @@ final class Report {
     private static String form(Context ctx, String title, boolean program) {
         SharedPreferences prefs = ctx.getSharedPreferences("app", Context.MODE_PRIVATE);
         String phone = phone() + ", Android " + Build.VERSION.RELEASE, language = prefs.getString("windows language", "");
-        String version = Updates.version(ctx) + (language.isEmpty() ? "" : ", Windows " + prefs.getString("windows version", "24H2") + " " + language);
+        String version = Updates.version(ctx) + (language.isEmpty() ? "" : ", Windows " + prefs.getString("windows version", "of an unknown version") + " " + language);
         Uri.Builder b = Uri.parse(NEW_ISSUE).buildUpon().appendQueryParameter("template", program ? "program.yml" : "device.yml");
         if (!title.isEmpty()) b.appendQueryParameter("title", title);
         if (program) b.appendQueryParameter("version", version + ", " + phone);
@@ -225,12 +225,16 @@ final class Report {
         StringBuilder b = new StringBuilder();
         line(b, "PocketNT", Updates.version(a) + ", in " + a.getResources().getConfiguration().getLocales().get(0).toLanguageTag());
         line(b, "Phone", phone() + ", " + chip());
+        VulkanDrivers.Entry vkDriver = VulkanDrivers.activeEntry(a);
+        if (vkDriver != null) line(b, "Vulkan driver", vkDriver.name + " (" + vkDriver.library.getName() + ")");
+        String vkFallback = VulkanDrivers.lastFallback(a);
+        if (vkFallback != null) line(b, "Driver fallback", vkFallback);
         line(b, "Android", Build.VERSION.RELEASE + " (" + Build.VERSION.SDK_INT + "), patch " + Build.VERSION.SECURITY_PATCH + ", " + Build.DISPLAY);
         line(b, "Linux", System.getProperty("os.version") + ", pages of " + Kernel.pageSize());
         line(b, "Memory", gb(memory.availMem) + " free of " + gb(memory.totalMem) + (memory.lowMemory ? ", low" : ""));
         line(b, "Storage", gb(a.getFilesDir().getUsableSpace()) + " free");
         line(b, "Screen", m.widthPixels + " x " + m.heightPixels + ", " + m.densityDpi + " dpi");
-        line(b, "Windows", !kernel.installed() ? "not installed" : prefs.getString("windows version", "24H2") + ", "
+        line(b, "Windows", !kernel.installed() ? "not installed" : prefs.getString("windows version", "version not noted") + ", "
                 + prefs.getString("windows language", "?")
                 + (kernel.hasDriveD() ? ", with drive D:" : ""));
         String setup = prefs.getString("setup story", "");

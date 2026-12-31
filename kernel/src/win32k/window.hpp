@@ -363,6 +363,7 @@ void find_narrow_procedures();  // those of a 32-bit program, once
 void repaint_children(Window* w, const Rect& area);  // before w is drawn
 void erase_siblings(Window* w, const Rect& area);
 void invalidate(Window* w, const Rect* r, bool erase, bool children);
+void frame_changed(Window* w);  // it is painted again, and what is in it is not
 // A window of the thread that needs painting, or null.
 Window* window_to_paint(Call& c, u32 tid);
 void paint_frame(Call& c, Window* w);  // by who draws it
@@ -586,6 +587,13 @@ struct DisplayRequest {
     std::atomic<u64> until{0};
 };
 
+struct TrayIcon {
+    u64 hwnd = 0, icon = 0;
+    u32 id = 0, callback = 0, version = 0, seq = 0;
+    bool hidden = false;
+    char tip[256]{};
+};
+
 struct Display {
     i32 w = 0, h = 0;  // the screen
     std::atomic<u32> dpi{96};  // shared by the desktop and all its views
@@ -620,6 +628,12 @@ struct Display {
     DisplayRequest requests[32];
     std::atomic<u32> said{0};      // `message` is for the display
     char message[4096];
+    TrayIcon tray[16]{};
+    u32 tray_count = 0;
+    std::atomic<u32> tray_seq{0};
+    std::atomic<u32> notify_seq{0};
+    char notify_title[256]{};
+    char notify_body[512]{};
 };
 Display& display();
 // Draws the caret; r: the part of the frame being composed.
@@ -670,6 +684,7 @@ void fill_screen_metrics(u64 psi);  // sysparams.cpp
 void screen_in_monitor();           // shared.cpp
 bool main_window(Window* w);        // one a taskbar would list
 u64 view_of(Window* w);             // the window whose view shows this one, 0: the desktop does
+Window* dialog_of(Window* w);       // the window in a view that this one belongs to and is shown with, null: none
 bool in_front_view(Window* w);      // whether it is where the input goes
 Rect screen_for(Window* w);         // what a maximized window without a caption covers
 void set_view(Window* w, i32 cx, i32 cy);  // 0, 0: back to the desktop
@@ -682,9 +697,7 @@ Rect without_bar(Window* w);        // the window without the frame and the titl
 // that knows of no DPI. Most of those scale by the size of the font and stay sharp, so only one that came out tiny is.
 i32 enlarged(Window* w);
 constexpr u8 kWishMove = 1, kWishMaximize = 2;
-Window* dialog_of(Window* w);       // the window in a view that w is a dialog of, and is shown with; null: none
-// Moves the place of a dialog to the middle of that view if some of it is outside, or anyway, and says so.
-bool fit_view(Window* w, Rect& r, bool anyway = false);
+Window* titled_dialog(Window* w);   // the same for one with a title bar, which menus and tips do not have
 void ask_display(Window* w, u8 wish);  // for a window in a view: the display's own window is moved or changes its size
 void bring_to_front(u64 view);      // the input is for this view from now on, 0: the desktop
 void fit_later(Window* w);          // has its thread call

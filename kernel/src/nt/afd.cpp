@@ -49,7 +49,7 @@ constexpr u32 EV_RECEIVE = 1, EV_OOB = 2, EV_SEND = 4, EV_DISCONNECT = 8, EV_ABO
 
 constexpr NTSTATUS S_PENDING = 0x103, S_CANCELLED = 0xC0000120, S_NOT_READY = 0xC00000A3, S_BUFFER_OVERFLOW = 0x80000005,
                    S_REFUSED = 0xC0000236, S_RESET = 0xC000020D, S_IO_TIMEOUT = 0xC00000B5, S_INVALID_CONNECTION = 0xC0000140,
-                   S_SHUT_DOWN = 0xC00000B0;
+                   S_SHUT_DOWN = 0xC00000B0, S_PORT_UNREACHABLE = 0xC000023F;
 
 struct Endpoint {
     ~Endpoint() {
@@ -63,6 +63,8 @@ struct Endpoint {
     bool v6only_set = false;  // guest explicitly called setsockopt(IPPROTO_IPV6, IPV6_V6ONLY)
     bool send_closed = false, receive_closed = false;
     bool closed = false;  // the last handle is gone
+    int came_back = 0;    // the host's error for a datagram that was sent: the next receive gives it to the program
+    bool tell_refused = true;  // SIO_UDP_CONNRESET: also when nobody listens where it went
     NTSTATUS connect_status = 0;
     std::string context;  // mswsock's own
     int listed = -1;      // its row in the session's table
@@ -271,6 +273,16 @@ void finish(Request& r, NTSTATUS s, u64 info) {  // net_mutex may be held, wait_
 
 // ---- state of a socket as events ------------------------------------------------------------
 
+void wake_net();
+
+// Nobody listens where a datagram went. Linux says so in the next call for the socket, whichever that is: a send fails then and sends
+// nothing. And until somebody was told, poll() returns at once. On Windows a receive says so, and none if the program does not want that.
+void keep_error(Endpoint& ep, int e) {
+    if (!e || (e == ECONNREFUSED && !ep.tell_refused)) return;
+    ep.came_back = e;
+    wake_net();  // for a receive that waits already
+}
+
 // What is true of the socket now, out of `want`.
 u32 current_events(Endpoint& ep, u32 want, NTSTATUS& status) {
     status = st::SUCCESS;
@@ -287,6 +299,14 @@ u32 current_events(Endpoint& ep, u32 want, NTSTATUS& status) {
     if (ep.connected && ep.stream()) got |= want & EV_CONNECT;
     pollfd p{ep.fd, POLLIN | POLLOUT | POLLPRI | POLLRDHUP, 0};
     if (::poll(&p, 1, 0) < 0) return got;
+    if (!ep.stream() && (p.revents & POLLERR)) {
+        int e = 0;
+        socklen_t len = sizeof e;
+        getsockopt(ep.fd, SOL_SOCKET, SO_ERROR, &e, &len);
+        keep_error(ep, e);
+        if (::poll(&p, 1, 0) < 0) return got;
+    }
+    if (ep.came_back) got |= want & EV_RECEIVE;
     if (ep.listening) {
         if (p.revents & POLLIN) got |= want & EV_ACCEPT;  // not those in `accepted`, which somebody is about to take
         return got;
@@ -561,10 +581,17 @@ NTSTATUS receive(const Io& io, Receive rx, bool may_wait) {
         m.msg_namelen = sizeof from;
         alignas(cmsghdr) char control[256];
         if (rx.control_len) m.msg_control = control, m.msg_controllen = sizeof control;
-        ssize_t n = ::recvmsg(ep->fd, &m, MSG_DONTWAIT | (rx.flags & TDI_PEEK ? MSG_PEEK : 0) | (oob ? MSG_OOB : 0));
+        ssize_t n;
+        bool refused;
+        do {
+            if (ep->came_back) n = -1, errno = std::exchange(ep->came_back, 0);
+            else n = ::recvmsg(ep->fd, &m, MSG_DONTWAIT | (rx.flags & TDI_PEEK ? MSG_PEEK : 0) | (oob ? MSG_OOB : 0));
+            refused = n < 0 && errno == ECONNREFUSED && !ep->stream();
+        } while (refused && !ep->tell_refused);
         if (n < 0) {
             if (errno == EAGAIN || errno == EINTR) return false;
-            s = net_status(errno);
+            s = refused ? S_PORT_UNREACHABLE : net_status(errno);
+            if (!ep->stream()) rearm(*ep, EV_RECEIVE);  // the socket goes on, and a datagram may be there
             return true;
         }
         info = static_cast<u64>(n);
@@ -641,6 +668,10 @@ NTSTATUS transmit(const Io& io, Buffers b, u32 flags, u64 to, bool may_wait) {
             ssize_t n = ::sendmsg(ep->fd, &m, MSG_DONTWAIT | MSG_NOSIGNAL | (flags & 0x20 ? MSG_OOB : 0));
             if (len) PN_TRACE("    fd %d sends to %s: %zd", ep->fd, address_text(a).c_str(), n);
             if (n < 0 && errno == EINTR) continue;
+            if (n < 0 && errno == ECONNREFUSED && !ep->stream()) {  // of one before; this one has not been sent
+                keep_error(*ep, errno);
+                continue;
+            }
             if (n < 0) {
                 if (errno == EAGAIN) {
                     if (sent && !may_wait) break;
@@ -795,6 +826,10 @@ int wsa_error(int e) {
     }
 }
 
+// The least room for datagrams that wait to be read. Windows counts only their data: its 64 KB hold 656 of 100 bytes. Linux counts the
+// memory they lie in, some 4 KB for each that came by Wi-Fi, so its default holds about 50 of any size, and the rest of a burst was lost.
+constexpr int kDatagramRoom = 4 << 20;
+
 const Option* option_of(u32 level, u32 name) {
     for (auto& o : kOptions)
         if (o.level == level && o.name == name) return &o;
@@ -849,6 +884,7 @@ NTSTATUS transport_ioctl(const Io& io, Endpoint& ep, u64 in, u32 in_len, u64 out
             return done(io, st::SUCCESS);
         }
         int v = data && data_len >= 4 ? *gp<int>(data) : data && data_len ? *gp<u8>(data) : 0;
+        if (o->host_level == SOL_SOCKET && o->host_name == SO_RCVBUF && ep.type == SOCK_DGRAM) v = std::max(v, kDatagramRoom);
         const void* p = data && data_len > 4 ? gp<void>(data) : &v;
         socklen_t n = data && data_len > 4 ? static_cast<socklen_t>(data_len) : sizeof v;
         if (setsockopt(ep.fd, o->host_level, o->host_name, p, n) != 0) return net_status(errno);
@@ -1031,6 +1067,7 @@ NTSTATUS afd_open(const std::u16string& name, u64 ea, u32 ea_len, std::shared_pt
         if (ep->family == AF_INET6) setsockopt(ep->fd, IPPROTO_IPV6, IPV6_V6ONLY, &on, sizeof on);
         // Windows does not keep a port busy for old connections.
         if (ep->type == SOCK_STREAM) setsockopt(ep->fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
+        if (ep->type == SOCK_DGRAM) setsockopt(ep->fd, SOL_SOCKET, SO_RCVBUF, &kDatagramRoom, sizeof kDatagramRoom);
     }
     out = std::make_shared<File>();
     out->dev = Device::Afd;
@@ -1344,7 +1381,11 @@ NTSTATUS afd_ioctl(Call& c, const std::shared_ptr<File>& f, u64 event, u64 apc, 
             if (type == 2) ep->nonblocking = gp<u8>(in + 8)[0] != 0;
             else if (type == 6 || type == 7) {
                 int v = *gp<int>(in + 8);
+                if (type == 6 && ep->type == SOCK_DGRAM) v = std::max(v, kDatagramRoom);
                 setsockopt(ep->fd, SOL_SOCKET, type == 6 ? SO_RCVBUF : SO_SNDBUF, &v, sizeof v);
+            } else if (type == 11) {  // SIO_UDP_CONNRESET
+                std::lock_guard lk(net().mu);
+                ep->tell_refused = gp<u8>(in + 8)[0] != 0;
             }
             return done(io, st::SUCCESS);
         }
@@ -1386,7 +1427,8 @@ NTSTATUS afd_ioctl(Call& c, const std::shared_ptr<File>& f, u64 event, u64 apc, 
             ep->mask = ev ? p.dword(8, 4) : 0;
             ep->recorded = ep->silenced = 0;
             if (ep->mask) {
-                net().selects.push_back(ep);
+                auto& all = net().selects;  // each socket once: some programs ask anew after every datagram
+                if (std::none_of(all.begin(), all.end(), [&](auto& w) { return w.lock() == ep; })) all.push_back(ep);
                 start_net();
             }
             return done(io, st::SUCCESS);

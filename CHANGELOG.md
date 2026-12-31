@@ -1,6 +1,124 @@
 # Changelog
 
-## 0.5.1 (not yet released)
+## 0.5.7 (not yet released)
+
+- **Text in Japanese, Chinese and Korean** is right in older programs that draw with ANSI calls, and their lists of fonts have the fonts of the language. By LuKazuu, [#1007](https://github.com/everettjf/PocketNT/pull/1007).
+- **Sound comes sooner**, about 30 ms after the program instead of 90, without clicks when it starts, stops or changes its volume. Programs can also record what the speaker plays. By s32323, [#1015](https://github.com/everettjf/PocketNT/pull/1015).
+- **OpenSSH for Windows** connects; it ended with "Unexpected IO state". By MosheL, [#1018](https://github.com/everettjf/PocketNT/pull/1018).
+- **UniGetUI and other programs with a see-through background** show what is in their windows, and stay dark when they are maximized or come back; programs made with .NET no longer end when a file is read to its end. By vthonte, [#993](https://github.com/everettjf/PocketNT/pull/993), [#994](https://github.com/everettjf/PocketNT/pull/994), [#995](https://github.com/everettjf/PocketNT/pull/995).
+
+## 0.5.6
+
+- **On a Mac**, Windows is installed also when PocketNT is in *Applications*. The last step ended with "the drivers could not be added" ([#986](https://github.com/everettjf/PocketNT/issues/986)). Windows that is there already is not touched.
+- **LibreOffice in dark colors** shows what is in its windows and menus. It painted them again without end, and other programs may have done the same ([#982](https://github.com/everettjf/PocketNT/issues/982)).
+- **Setup on a phone** goes on where the folder *Download* has a file with the name PocketNT, for example an app that was saved without its ending ([#990](https://github.com/everettjf/PocketNT/issues/990), [#954](https://github.com/everettjf/PocketNT/issues/954)).
+- **The gamepad on the screen, and any other,** work in games that bring an XInput library of their own (`xinput1_1.dll` to `xinput1_3.dll`), or use `xinput9_1_0.dll`. Such games saw none ([#971](https://github.com/everettjf/PocketNT/issues/971)).
+
+**Sound,** all by sinyuryuu
+
+- **LINE and other programs made with Qt** find the speaker and the microphone ([#976](https://github.com/everettjf/PocketNT/pull/976)).
+- **The microphone** has a volume, a mute and a meter of its own; they were the speaker's ([#977](https://github.com/everettjf/PocketNT/pull/977)).
+- **Sound at another rate than the phone's**, as in calls, no longer has tones that were not there ([#978](https://github.com/everettjf/PocketNT/pull/978)).
+
+**Programs**
+
+- **Programs from Start see a changed PATH** without a restart of Windows. By asidko, [#945](https://github.com/everettjf/PocketNT/pull/945).
+- **Excel, maximized**, leaves no white strip over the taskbar. By asidko, [#955](https://github.com/everettjf/PocketNT/pull/955).
+- **UDP**: a datagram that nobody took is told to the next receive, as on Windows, and no longer makes the next send fail. By BIANper, [#961](https://github.com/everettjf/PocketNT/pull/961).
+- **Signals between threads** cost less in programs with many threads. By BIANper, [#962](https://github.com/everettjf/PocketNT/pull/962).
+- **x64 programs** are faster on some large cores of Arm's, such as the Cortex-X4 and C1-Ultra, where they wait less for memory. By BIANper, [#963](https://github.com/everettjf/PocketNT/pull/963).
+
+## 0.5.5
+
+**Repairs that could not wait**
+
+- **Icons on the desktop are there again** where only their names were left. It happened with a display scaling above 250 %, in all versions ([#895](https://github.com/everettjf/PocketNT/issues/895), [#940](https://github.com/everettjf/PocketNT/issues/940)).
+- **Newer phones and tablets of Huawei**: the desktop comes up. It ended at each start, with "Bus error in kernel code" or "setjmp checksum mismatch" in the log. lycoinphanit found the cause, and TC12345bro tried the
+  repair on such a phone ([#673](https://github.com/everettjf/PocketNT/issues/673), [#471](https://github.com/everettjf/PocketNT/issues/471), [#941](https://github.com/everettjf/PocketNT/issues/941)).
+- **Programs that bring a DLL of Windows for another processor** start: Windows' own is used then ([#705](https://github.com/everettjf/PocketNT/issues/705)).
+
+**Programs**
+
+- **OLE DB and ADO**, by which programs reach databases, are installed. By sinyuryuu, [#924](https://github.com/everettjf/PocketNT/pull/924). A Windows that is there already gets them with *Install Windows again*.
+- **Classes for .NET that a program's manifest names** are found. By sinyuryuu, [#921](https://github.com/everettjf/PocketNT/pull/921).
+- **Windows that were layered** and are not any more are opaque at once. By sinyuryuu, [#923](https://github.com/everettjf/PocketNT/pull/923).
+- Smaller answers that programs count on: the order in which they are shut down ([#920](https://github.com/everettjf/PocketNT/pull/920)), and access to a program's file ([#922](https://github.com/everettjf/PocketNT/pull/922)). By sinyuryuu.
+- **Direct3D 9**: shapes that begin between two vertices are drawn from the right place. By LuKazuu, [#926](https://github.com/everettjf/PocketNT/pull/926).
+- **Disc images**: one that is mounted from a program is in the drive, and when it cannot be, the reason is said. By LuKazuu, [#938](https://github.com/everettjf/PocketNT/pull/938).
+
+**Phones and touch**
+
+- **The PC keyboard on the screen** can be hidden, and gives its room back. By asidko, [#933](https://github.com/everettjf/PocketNT/pull/933).
+
+**Linux and macOS**
+
+- **When Windows cannot be installed**, setup says why, and keeps a log: `~/Library/Logs/PocketNT/setup.log` on a Mac, beside Windows on Linux ([#917](https://github.com/everettjf/PocketNT/issues/917)).
+
+## 0.5.3
+
+**Programs**
+
+- **Programs that share the screen**, such as a meeting in Edge or Chrome, no longer close the browser: the screen can be shared ([#682](https://github.com/everettjf/PocketNT/issues/682)).
+- **Windows speaks**: programs that read a text aloud, and those that only look for a voice, such as EQuake, which ended at once ([#784](https://github.com/everettjf/PocketNT/issues/784)). This adds about 120 MB of files. A Windows that is installed
+  already gets them by itself, if the image it came from is still on the phone.
+- **32-bit programs**:
+  - Old ones with a part that has to be at one address start ([#878](https://github.com/everettjf/PocketNT/issues/878)).
+  - Games that bring half of Visual C++ 2005's runtime with them find the other half where it is installed ([#827](https://github.com/everettjf/PocketNT/issues/827)).
+  - A program whose windows call each other often has as much room for it as an ARM64 one. It was ended before, as Java's installer was ([#875](https://github.com/everettjf/PocketNT/issues/875)).
+- **The end of a stack** is an exception that a program can handle, as in Windows. Before, it was ended without a word.
+- **Only the wallpaper, at each start**: a list that Windows keeps could stay empty when the app was ended while it was written, and every program that read it failed ([#913](https://github.com/everettjf/PocketNT/issues/913)).
+- **A picture with less memory than it says** no longer ends the program, and no program gets more of one than it has room for. That is where TongdaXin failed ([#736](https://github.com/everettjf/PocketNT/issues/736)).
+
+**Windows and menus**
+
+- **A dialog of a program in a window of its own** is always in sight. It could be outside, and the program waited for an answer to a question nobody saw. By simonpham, [#888](https://github.com/everettjf/PocketNT/pull/888).
+- **LINE** no longer has a second title bar, or a white window after it was minimized. By sinyuryuu, [#901](https://github.com/everettjf/PocketNT/pull/901), [#903](https://github.com/everettjf/PocketNT/pull/903).
+- **Task Manager's menus** have thin lines between their groups again. By sinyuryuu, [#902](https://github.com/everettjf/PocketNT/pull/902).
+- **File Explorer in dark mode**: the buttons of the title bar are in its middle, and there are no white lines at its edges. By JamieJiami, [#898](https://github.com/everettjf/PocketNT/pull/898).
+- **Consoles**: a status line that fills the last row stays there. By akhandagrwl-29, [#906](https://github.com/everettjf/PocketNT/pull/906). What is on the screen of a console can be read back by programs; they got nothing before.
+
+**Phones and touch**
+
+- **A gamepad on the screen**: *Keys on the screen* offers one with two sticks, for games that want a controller. Its parts can be moved and made larger. By katsumiryuu, [#865](https://github.com/everettjf/PocketNT/pull/865) ([#737](https://github.com/everettjf/PocketNT/issues/737), [#874](https://github.com/everettjf/PocketNT/issues/874), [#885](https://github.com/everettjf/PocketNT/issues/885)).
+- **The keyboard** no longer opens at each tap in programs made with Flutter. By simonpham, [#884](https://github.com/everettjf/PocketNT/pull/884).
+- **The setup goes on** on phones that refuse its notification ([#889](https://github.com/everettjf/PocketNT/issues/889)). We could not repeat this one; please tell us whether it works.
+
+**Linux**
+
+- The icons of Windows programs are in the tray ([#861](https://github.com/everettjf/PocketNT/pull/861)), their notifications are shown by the desktop ([#864](https://github.com/everettjf/PocketNT/pull/864)), and *Show in folder* opens the file manager ([#863](https://github.com/everettjf/PocketNT/pull/863)). By andyching168. A file that could run when it is opened is
+  only shown in its folder.
+
+## 0.5.2
+
+**Graphics**
+
+- **Direct3D 9 is drawn by the phone's GPU**, not by the processor any more, for ARM64, x64 and 32-bit programs. Most games from before 2010 use it.
+- **Direct3D 11 and OpenGL draw up to three times as many things** in the same time: commands are sent while the program goes on, and what is set already is not sent again. By Tapo4ku4D, [#790](https://github.com/everettjf/PocketNT/pull/790).
+- **OpenGL programs start faster** the second time: their compiled shaders are kept. By Tapo4ku4D, [#789](https://github.com/everettjf/PocketNT/pull/789).
+- **x64 programs** draw faster, since the drivers for graphics and sound they use need no translation. By Tapo4ku4D, [#791](https://github.com/everettjf/PocketNT/pull/791).
+- **Another Vulkan driver** than the phone's, such as Turnip for Adreno, can be imported and chosen in the settings. One that crashes is given up by itself. By Azer-Tea, [#848](https://github.com/everettjf/PocketNT/pull/848).
+- **Vulkan for Windows programs** draws in windows. It is not finished, and off unless `POCKETNT_VULKAN=1` is set. By Azer-Tea, [#849](https://github.com/everettjf/PocketNT/pull/849).
+- **A game goes on** when the GPU's driver crashes at one of its shaders, as some Mali drivers do ([#404](https://github.com/everettjf/PocketNT/issues/404)).
+- **The screen's own frame rate** is used, such as 120 a second, and there is no black bar beside the camera. By dragonx943, [#851](https://github.com/everettjf/PocketNT/pull/851).
+
+**Phones, touch and keyboards**
+
+- **Huawei phones**: the desktop no longer ends with `setjmp checksum mismatch` ([#471](https://github.com/everettjf/PocketNT/issues/471), [#673](https://github.com/everettjf/PocketNT/issues/673)). We have no such phone; please tell us whether it works.
+- **Chinese with a keyboard with keys** on input methods that show what is typed in a field of their own, such as Huawei's ([#678](https://github.com/everettjf/PocketNT/issues/678)).
+- **Programs that ask for touch devices**, such as Unity games, get an answer ([#488](https://github.com/everettjf/PocketNT/issues/488)).
+- **The virtual mouse's pointer** shows when a program is busy. By henryz78, [#854](https://github.com/everettjf/PocketNT/pull/854).
+- **.NET Framework for x64 programs** is offered to a Windows that was installed with a PocketNT before 0.2.6 ([#654](https://github.com/everettjf/PocketNT/issues/654)).
+
+**Network**
+
+- **Remote Desktop and other programs with a protocol of their own over UDP** no longer freeze after a minute or lose what comes at once. By BIANper, [#876](https://github.com/everettjf/PocketNT/pull/876).
+
+**Linux**
+
+- An icon in the tray hides and shows the window ([#857](https://github.com/everettjf/PocketNT/pull/857)), Chinese, Japanese and Korean have their letters on Fedora ([#853](https://github.com/everettjf/PocketNT/pull/853)), and programs with many files no longer run out of them ([#855](https://github.com/everettjf/PocketNT/pull/855)). By andyching168.
+- Programs are told the real size of the graphics card's memory ([#856](https://github.com/everettjf/PocketNT/issues/856)).
+
+## 0.5.1
 
 **Files and network**
 

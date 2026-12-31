@@ -176,6 +176,12 @@ u64 view_of(Window* w) {
     return same;
 }
 
+Window* dialog_of(Window* w) {
+    if (!display().views || !w->top_level() || w->server_proc) return nullptr;
+    Window* r = root_owner(w);
+    return r && r != w && r->view_w ? r : nullptr;
+}
+
 bool in_front_view(Window* w) { return !display().views || view_of(w) == display().front; }
 
 Rect screen_for(Window* w) {
@@ -201,20 +207,9 @@ Rect without_bar(Window* w) {
     return r;
 }
 
-Window* dialog_of(Window* w) {
-    if (!w->top_level() || w->view_w || w->server_proc || (w->style() & WS_CAPTION) != WS_CAPTION || (w->exstyle() & 0x40000 /*WS_EX_APPWINDOW*/)) return nullptr;
-    Window* r = root_owner(w);
-    return r && r != w && r->view_w ? r : nullptr;
-}
-
-// Windows puts message boxes in the middle of the screen, of which a view may show another part.
-bool fit_view(Window* w, Rect& r, bool anyway) {
-    const Window* v = dialog_of(w);
-    if (!v || (!anyway && r.left >= 0 && r.top >= 0 && r.right <= v->view_w && r.bottom <= v->view_h)) return false;
-    const i32 x = std::max(0, (v->view_w - r.width()) / 2), y = std::max(0, (v->view_h - r.height()) / 2);
-    if (x == r.left && y == r.top) return false;
-    r = offset(r, x - r.left, y - r.top);
-    return true;
+Window* titled_dialog(Window* w) {
+    if ((w->style() & WS_CAPTION) != WS_CAPTION || (w->exstyle() & 0x40000 /*WS_EX_APPWINDOW*/) || w->view_w) return nullptr;
+    return dialog_of(w);
 }
 
 i32 enlarged(Window* w) {
@@ -267,13 +262,15 @@ void fit_window(Call& c, Window* w) {
         if (w->dead) return;
     }
     if (!w->visible() || (w->style() & WS_MINIMIZE) || of_shell(w)) return;
-    if (const Window* v = dialog_of(w)) {
-        // One of fixed size is in the middle too, so it has moved.
-        if (Rect to = w->rect(); fit_view(w, to, !(v->style() & WS_THICKFRAME))) set_window_pos(c, w, 0, to.left, to.top, 0, 0, 0x15);
+    if (const Window* v = titled_dialog(w); v && !(v->style() & WS_THICKFRAME)) {
+        // The display makes room for it around a view of fixed size, whose window then moves to the middle: this one does, too.
+        const Rect r = w->rect();
+        const i32 x = std::max(0, (v->view_w - r.width()) / 2), y = std::max(0, (v->view_h - r.height()) / 2);
+        if (x != r.left || y != r.top) set_window_pos(c, w, 0, x, y, 0, 0, 0x15);
     } else if (w->style() & WS_MAXIMIZE) {
         MinMaxInfo mm = min_max_info(c, w);
         if (!w->dead) set_window_pos(c, w, 0, mm.max_pos[0], mm.max_pos[1], mm.max_size[0], mm.max_size[1], 0x14);
-    } else if (Rect to = w->rect(); main_window(w) && fit_screen(w, to)) {
+    } else if (Rect to = w->rect(); (main_window(w) || dialog_of(w)) && fit_screen(w, to)) {
         set_window_pos(c, w, 0, to.left, to.top, to.width(), to.height(), 0x14);
     } else if (main_window(w)) {  // its caption within reach
         const Rect r = w->rect(), work = work_area();

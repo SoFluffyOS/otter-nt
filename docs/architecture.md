@@ -298,7 +298,9 @@ beside the shell and not as the shell, because its taskbar is an app package.
 
 The audio library that Windows programs load, `pntaudio.dll`, is our own (`driver/audio`). It has WASAPI and
 the wave functions; DirectSound, XAudio2, Media Foundation, DirectShow and MCI are Microsoft's and work
-on top of them. A stream is a ring in the session's memory. `pntsound` (`driver/sound`), an Android
+on top of them. Programs get it for `MMDevAPI.dll` and for `winmmbase.dll`, whose other functions it passes on to
+Windows' own: winmm does not tell which endpoint a wave device is when the driver is not Windows'. A stream is a
+ring in the session's memory. `pntsound` (`driver/sound`), an Android
 program that the session's host starts when there is something to hear, mixes the rings into an AAudio
 stream and fills the rings of those that record. A program's event for a stream is set as its buffers run
 down, so nothing goes through system calls while it plays.
@@ -332,7 +334,11 @@ program → d3d11.dll → pntd3d.dll ──ring and arenas──► pntgpu → V
 **Direct3D 12** runs on WARP with display driver model 2: programs submit command lists to queues, wait
 for fences in shared memory, and use the GPU's addresses, which for WARP are those of the process
 (`dxgk_work.cpp`). The kernel keeps the order of submissions, waits and signals; WARP's threads draw.
-**Direct3D 9** is WARP's too, which has that driver interface itself.
+
+**Direct3D 9** has a driver interface of its own, older than that of 10 and 11: `d3d9.cpp`, in the same `pntd3d.dll`. Windows' runtime turns lights and
+materials into shaders, so the driver gets shaders (models 1.1 to 3.0) and states. `sm9.cpp` translates these shaders into those of Direct3D 10;
+states that the GPU lacks, such as fog, the alpha test and texture stages, are parts of the shader, made for each set of them. From there on
+the way is that of Direct3D 11. `POCKETNT_D3D9=warp` has WARP draw, which has that interface, too; it also stands in where there is no GPU, and for DirectDraw.
 
 **OpenGL.** Windows' `opengl32.dll` draws 1.1 itself and loads a driver for the rest. Ours is `pntgl.dll` (`driver/glicd`), OpenGL 3.3
 with the old parts, for each of the three processors. It draws with Direct3D 11, on whatever adapter that has:
