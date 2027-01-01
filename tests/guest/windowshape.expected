@@ -3,9 +3,15 @@ hidden
   a shape: asked yes, told yes, a new frame, no title bar
   another, without drawing: asked yes, told yes, a new frame, not to draw, no title bar
   none: asked yes, told yes, a new frame, no title bar
+  its region: none, 0 0 0 0
+  a bent one: complex, 10 0 200 150
+  for another program: complex, 10 0 200 150
 shown
   made: asked no, told no, a title bar
   a shape: asked yes, told yes, a new frame, no title bar
   another, without drawing: asked yes, told yes, a new frame, not to draw, no title bar
   none: asked yes, told yes, a new frame, no title bar
+  its region: none, 0 0 0 0
+  a bent one: complex, 10 0 200 150
+  for another program: complex, 10 0 200 150
 [exit 0]

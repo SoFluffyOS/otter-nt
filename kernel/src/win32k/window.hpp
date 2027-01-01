@@ -163,6 +163,7 @@ struct Window {
     Window* canvas();          // whose picture this one draws into: such a layer's, else the top-level window's
     std::u16string title() const { return str(text); }
 };
+void show_region(Window* w);  // after its shape or view changed: tells user32 whether it has a region (clip.cpp)
 // WS_EX_LAYOUTRTL: x counts from the right edge of its client area, for what it draws and where its children are.
 inline bool mirrored(const Window* w) { return (w->exstyle() & 0x400000) != 0; }
 inline Rect to_client(const Window* w, const Rect& r) {

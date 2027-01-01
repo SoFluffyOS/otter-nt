@@ -128,6 +128,7 @@ constexpr u64 pcls = 0x80;
 constexpr u64 hrgnUpdate = 0x88;
 constexpr u64 pSBInfo = 0x90;     // scroll.cpp
 constexpr u64 spmenu = 0x98;
+constexpr u64 hrgnClip = 0xa8;     // what SetWindowRgn gave it: GetWindowRgn copies it, in the screen's coordinates (clip.cpp)
 constexpr u64 cbwndExtra = 0xc8;
 constexpr u64 dwUserData = 0xd8;
 constexpr u64 actctx = 0xe0;      // the activation context that its procedure runs in

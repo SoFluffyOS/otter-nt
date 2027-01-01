@@ -306,6 +306,7 @@ void set_view(Window* w, i32 cx, i32 cy) {
     damage(shadow_bounds(w->rect()));
     w->view_w = cx;
     w->view_h = cy;
+    show_region(w);
     if (!cx && display().front == w->hwnd) display().front = 0;
     fit_later(w);
     for (Window* k = desktop()->first_child(); k; k = k->next())
@@ -315,6 +316,7 @@ void set_view(Window* w, i32 cx, i32 cy) {
 void view_gone(Window* w) {
     if (!w->view_w) return;
     w->view_w = w->view_h = 0;
+    show_region(w);
     --display().views;
     if (display().front == w->hwnd) display().front = 0;
 }

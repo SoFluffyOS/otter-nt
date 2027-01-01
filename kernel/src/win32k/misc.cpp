@@ -680,6 +680,7 @@ NTSYS(NtUserSetWindowRgn) {
     if (r) w->shape.assign(r->rects.begin(), r->rects.end());
     if (mirrored(w))
         for (Rect& k : w->shape) k = Rect{w->rect().width() - k.right, k.top, w->rect().width() - k.left, k.bottom};
+    show_region(w);
     ++layout_generation();
     damage(w);
     // The window hears of it as of a new frame, and is asked anew how much of it the client area takes: LINE takes its title bar away then.
@@ -690,10 +691,13 @@ NTSYS(NtUserSetWindowRgn) {
 NTSYS(NtUserGetWindowRgnEx) {
     Window* w = window(c.arg(0));
     auto r = get_region(c.arg(1));
-    if (!w || !r || !w->has_shape) return 0;
-    r->rects.assign(w->shape.begin(), w->shape.end());
+    if (!w || !r) return 0;
+    auto of = get_region(w->f<u64>(wnd::hrgnClip));
+    if (!of) return 0;
+    r->rects = shifted(of->rects, -w->rect().left, -w->rect().top);
     if (mirrored(w))
         for (Rect& k : r->rects) k = Rect{w->rect().width() - k.right, k.top, w->rect().width() - k.left, k.bottom};
+    region_changed(*r);
     return r->rects.empty() ? 1 : r->rects.size() == 1 ? 2 : 3;
 }
 

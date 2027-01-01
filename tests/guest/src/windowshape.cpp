@@ -31,7 +31,22 @@ static void say(HWND h, const char *what) {
     g_flags = 0;
 }
 
-int wmain() {
+// GetWindowRgn gives the shape, relative to the window, and to any program.
+static void region(HWND h, const char *what) {
+    HRGN r = CreateRectRgn(0, 0, 0, 0);
+    RECT box{}, of{};
+    const int kind = GetWindowRgn(h, r), by_box = GetWindowRgnBox(h, &of);
+    GetRgnBox(r, &box);
+    printf("%s: %s, %ld %ld %ld %ld%s\n", what, kind == 0 ? "none" : kind == 1 ? "empty" : kind == 2 ? "a rectangle" : "complex", box.left, box.top, box.right, box.bottom,
+           by_box == kind && (!kind || EqualRect(&box, &of)) ? "" : ", another box");
+    DeleteObject(r);
+}
+
+int wmain(int argc, wchar_t **argv) {
+    if (argc > 1) {
+        region(reinterpret_cast<HWND>(static_cast<ULONG_PTR>(wcstoul(argv[1], nullptr, 10))), "  for another program");
+        return 0;
+    }
     WNDCLASSW c{};
     c.lpfnWndProc = proc;
     c.hInstance = GetModuleHandleW(nullptr);
@@ -49,6 +64,19 @@ int wmain() {
         say(h, "  another, without drawing");
         SetWindowRgn(h, nullptr, TRUE);
         say(h, "  none");
+        region(h, "  its region");
+        HRGN bent = CreateRectRgn(10, 0, 200, 100), more = CreateRectRgn(10, 100, 90, 150);
+        CombineRgn(bent, bent, more, RGN_OR);
+        SetWindowRgn(h, bent, TRUE);
+        SetWindowPos(h, nullptr, 50, 60, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        region(h, "  a bent one");
+        fflush(stdout);
+        wchar_t line[300], self[260];
+        GetModuleFileNameW(nullptr, self, 260);
+        swprintf(line, 300, L"\"%ls\" %lu", self, static_cast<unsigned long>(reinterpret_cast<ULONG_PTR>(h)));
+        STARTUPINFOW si{sizeof si};
+        PROCESS_INFORMATION pi{};
+        if (CreateProcessW(nullptr, line, nullptr, nullptr, TRUE, 0, nullptr, nullptr, &si, &pi)) WaitForSingleObject(pi.hProcess, 20000);
         DestroyWindow(h);
     }
     return 0;

@@ -250,6 +250,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `dragged` | Programs that draw their own title bar have Windows move or size the window, and name no place for it |
 | `snapped` | A window that is dragged to an edge of the screen gets half of it, or all, and its own size again when it is dragged away |
 | `captured` | A window hears that it lost the mouse, also when Windows took it: to move the window, for a menu, a scroll bar, a button of the frame |
+| `windowshape` | A window that gets a shape hears of a new frame, and any program can ask for the shape |
 | `sidebuttons` | The two buttons at a mouse's side: messages, keys, raw input, a hook, and the commands for back and forward |
 | `pictures` | A picture in the clipboard, given in one format and asked for in another |
 | `awake` | What programs ask of the display, and that it ends with the thread, the handle and the process |

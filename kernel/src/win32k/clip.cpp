@@ -1,4 +1,6 @@
 // Region objects, and the clip region of a DC.
+#include <unistd.h>
+
 #include <cstring>
 
 #include "../log.hpp"
@@ -113,7 +115,31 @@ void region_changed(Region& r) {
     *gp<Rect>(r.user + 8) = bounds(r.rects);
 }
 
+// user32 reads a window's region from WND in any process, and has GDI copy it. GDI handles are a process's own, so this is the
+// window's handle with a mark, which gdi32 knows nothing of and passes on.
+constexpr u64 kRegionOfWindow = 1ull << 40;
+
+void show_region(Window* w) { w->f<u64>(wnd::hrgnClip) = w->has_shape || w->view_w ? kRegionOfWindow | (w->hwnd & 0xFFFFFFFF) : 0; }
+
+// In the screen's coordinates.
+static std::shared_ptr<Region> region_of(Window* w) {
+    if (!w || (!w->has_shape && !w->view_w)) return nullptr;
+    const Rect at = w->rect();
+    auto r = std::make_shared<Region>();
+    if (w->has_shape) {
+        r->rects = shifted(Rects(w->shape.begin(), w->shape.end()), at.left, at.top);
+        return r;
+    }
+    // Windows with a view of their own all begin at the top left, as if the front one covered the others, while the display shows
+    // them side by side. Chromium doesn't draw a window that others cover, save those with a complex region, as round corners
+    // make. It asks on another thread than the window's: so that one is told of a missing corner.
+    if (w->tid == static_cast<u32>(gettid()) || at.width() < 2 || at.height() < 2) return nullptr;
+    r->rects = {Rect{at.left, at.top, at.right, at.bottom - 1}, Rect{at.left, at.bottom - 1, at.right - 1, at.bottom}};
+    return r;
+}
+
 std::shared_ptr<Region> get_region(u64 h) {
+    if (h & kRegionOfWindow && h >> 40 == 1) return region_of(window(h & 0xFFFFFFFF));
     auto r = gdi_get_as<Region>(h, GDI_REGION);
     if (r && r->user && (*gp<u32>(r->user) & kRegionDirty)) {
         Rect box = *gp<Rect>(r->user + 8);
