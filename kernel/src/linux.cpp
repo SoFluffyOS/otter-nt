@@ -7,6 +7,7 @@
 #include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/system_properties.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -18,6 +19,7 @@
 #include <cstring>
 #include <fstream>
 #include <sstream>
+#include <string_view>
 
 #ifndef PR_SET_PTRACER
 #define PR_SET_PTRACER 0x59616d61
@@ -431,6 +433,15 @@ void linux_replace_counters(u8* code, u64 bytes) {
 u32 linux_counter(u32 w) {
     if ((w & kStandInMask) != kStandIn || w >> 11 & 1 || (w >> 8 & 3) == 3) return w;
     return kCounter | (w >> 10 & 1) << 21 | ((w >> 8 & 3) + 12) << 8 | (w & 0xFF);
+}
+
+bool counters_replaced() {
+    static const bool yes = on_linux() || [] {
+        char hardware[PROP_VALUE_MAX] = {};
+        __system_property_get("ro.hardware", hardware);
+        return std::string_view(hardware) == "ranchu";
+    }();
+    return yes;
 }
 
 bool linux_no_counter() {

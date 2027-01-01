@@ -293,7 +293,7 @@ static bool emulate_sysreg(ucontext_t* uc) {
     u64 pc = uc->uc_mcontext.pc;
     if (!AddressSpace::get().readable(pc, 4)) return false;
     u32 insn = *gp<u32>(pc);
-    if (on_linux()) {
+    if (counters_replaced()) {
         const u32 real = linux_counter(insn);
         if (real == insn && (insn & 0xFFDFF000) == 0xD51B9000 && linux_no_counter())
             fatal("[trap] the instruction %08x at %llx was not replaced", insn, (unsigned long long)pc);

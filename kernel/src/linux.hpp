@@ -18,7 +18,9 @@ void linux_allow_peers();
 
 // Windows' code reads the processor's cycle counter and its neighbours (PMCCNTR_EL0, ...). Processors report a fault then,
 // and trap.cpp answers it. Some virtual machines have no answer to the instruction and end as a whole. So the kernel's copies
-// of images get another one in its place, which is illegal everywhere: this changes `bytes` of code.
+// of images get another one in its place, which is illegal everywhere: this changes `bytes` of code. Android's emulator is such
+// a machine too.
+bool counters_replaced();  // on Linux, and in the emulator
 void linux_replace_counters(u8* code, u64 bytes);
 // The instruction that stands behind such a one; any other is given back as it is.
 u32 linux_counter(u32 instruction);
