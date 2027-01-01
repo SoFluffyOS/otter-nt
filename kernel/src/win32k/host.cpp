@@ -106,7 +106,8 @@ std::string numbers(char what, std::initializer_list<i32> v) {
 //
 // The display connects once for the desktop, and once more for each window it shows alone. It says
 // what it is first:
-//   z <width> <height>          the desktop; 0 0 when nobody sees it at the moment
+//   z <width> <height> [dpi [<width> <height>]]   the desktop; 0 0 when nobody sees it at the moment. The screen is then as large
+//                               as the largest view, and at least the second size, as for a program that starts beside small views
 //   v <hwnd> <width> <height>   a view of this window; 0 0 when nobody sees it, and it keeps its size
 // and again when it has another size. Then it may send what input.cpp describes, and
 //   r<TAB>program<TAB>argument...   starts a program
@@ -139,6 +140,7 @@ struct Client {
     bool known = false, gone = false, fresh = false;
     u64 view = 0;
     i32 w = 0, h = 0;  // what it asks for
+    i32 room_w = 0, room_h = 0;  // the least screen for views, while nobody sees the desktop
     std::atomic<u32> new_dpi{0};
     std::atomic<bool> hidden{false};
     std::string pending;     // an icon asked for
@@ -833,7 +835,12 @@ void arrange(std::vector<std::shared_ptr<Client>>& all) {
         if (!c->known) continue;
         if (!c->view) {
             if (u32 next = c->new_dpi.exchange(0)) dpi = next;  // also when nobody sees the desktop, but the views
-            if (c->hidden || c->w <= 0) continue;
+            if (c->hidden) {
+                sw = std::max(sw, c->room_w);
+                sh = std::max(sh, c->room_h);
+                continue;
+            }
+            if (c->w <= 0) continue;
         } else if (Window* w = window(c->view)) {
             // One that cannot be sized may need more.
             const bool fixed = !(w->style() & (WS_THICKFRAME | WS_MINIMIZE));
@@ -1282,10 +1289,10 @@ void take_line(const std::string& line, Client* from = nullptr) {
     }
     if (line[0] == 'z' || line[0] == 'v') {
         unsigned long long hwnd = 0;
-        i32 w = 0, h = 0;
+        i32 w = 0, h = 0, room_w = 0, room_h = 0;
         unsigned dpi = 0;
         if (line[0] == 'z') {
-            if (std::sscanf(line.c_str(), "z %d %d %u", &w, &h, &dpi) < 2) return;
+            if (std::sscanf(line.c_str(), "z %d %d %u %d %d", &w, &h, &dpi, &room_w, &room_h) < 2) return;
             if (dpi < 96 || dpi > 480) dpi = 0;
         } else if (!from || std::sscanf(line.c_str(), "v %llu %d %d", &hwnd, &w, &h) != 3) return;
         if (!from) {  // for tests
@@ -1301,6 +1308,8 @@ void take_line(const std::string& line, Client* from = nullptr) {
                 from->w = std::clamp(w, 200, kScreenMost);
                 from->h = std::clamp(h, 200, kScreenMost);
             }
+            from->room_w = std::clamp(room_w, 0, kScreenMost);
+            from->room_h = std::clamp(room_h, 0, kScreenMost);
             if (dpi) from->new_dpi = dpi;
             from->view = hwnd;
             if (!from->known) from->known = from->fresh = true;
