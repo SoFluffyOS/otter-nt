@@ -70,7 +70,7 @@ void keep_in_clip(i32& x, i32& y) {
 
 u64 mouse_keys() {
     u32 b = input_state().buttons, m = key_modifiers();
-    return (b & 3) | ((b & 4) ? 0x10 : 0) | ((m & 1) ? 4 : 0) | ((m & 2) ? 8 : 0);
+    return (b & 3) | ((b & 0x1C) << 2) | ((m & 1) ? 4 : 0) | ((m & 2) ? 8 : 0);
 }
 
 // ---- keys ----------------------------------------------------------------------------------
@@ -341,8 +341,8 @@ NTSYS(NtUserVkKeyScanEx) {
 //   k 0 1               Android took a shortcut. Its modifiers are no longer a tap or a language switch.
 //   c <codepoint>       a character, as a keyboard with an input method sends it
 //   t <utf-8 text>      characters
-//   m <x> <y> <buttons> [<dx> <dy>]  the pointer, in screen pixels; buttons: 1 left, 2 right, 4 middle; how far a
-//                       mouse went, which is more than the pointer does at the edge of the screen
+//   m <x> <y> <buttons> [<dx> <dy>]  the pointer, in screen pixels; buttons: 1 left, 2 right, 4 middle, 8 and 16 the two
+//                       at the side, back and forward; how far a mouse went, which is more than the pointer does at the edge of the screen
 //   w <delta>           the mouse wheel, in WHEEL_DELTA units of 120; positive is away
 //   h <delta>           the same sideways; positive is to the right
 //   p <utf-8 text>      the clipboard's text, from outside; \\n and \\\\ are escapes
@@ -609,6 +609,15 @@ void look_under_mouse() {
 
 namespace {
 
+// The mouse's buttons. The two at its side have the same messages, whose wParam tells which one it was.
+constexpr struct {
+    u32 bit, down;  // the message; the one for up follows it
+    u8 vk;
+    u32 raw;    // RI_MOUSE_*_DOWN; twice that is up
+    u32 which;  // XBUTTON1, XBUTTON2
+} kButtons[] = {{1, 0x201, 1, 1, 0}, {2, 0x204, 2, 4, 0}, {4, 0x207, 4, 0x10, 0}, {8, 0x20B, 5, 0x40, 1}, {16, 0x20B, 6, 0x100, 2}};
+constexpr u32 kAllButtons = 31;
+
 void pointer(i32 x, i32 y, u32 buttons, const i32* moved = nullptr) {
     Input& in = input_state();
     const i32 dx = moved ? moved[0] : x - in.said_x, dy = moved ? moved[1] : y - in.said_y;
@@ -635,7 +644,7 @@ void pointer(i32 x, i32 y, u32 buttons, const i32* moved = nullptr) {
     Queue& q = queue_of(w->tid);
     if (q.hover_due) q.hover_due = now_ms() + q.hover_time;
     // The thread that gets it finds out what part of which window it is (message.cpp).
-    auto send = [&](u32 msg) {
+    auto send = [&](u32 msg, u32 which = 0) {
         if (msg == 0x200 && !q.input.empty() && q.input.back().raw && q.input.back().message == 0x200) {
             Msg& m = q.input.back();  // moves run together
             m.x = in.x;
@@ -643,13 +652,12 @@ void pointer(i32 x, i32 y, u32 buttons, const i32* moved = nullptr) {
             m.wParam = mouse_keys();
             return;
         }
-        q.input.push_back(Msg{w->hwnd, msg, mouse_keys(), 0, tick_count(), in.x, in.y, true});
+        q.input.push_back(Msg{w->hwnd, msg, mouse_keys() | which << 16, 0, tick_count(), in.x, in.y, true});
         q.notify(msg == 0x200 ? 0x2 : 0x4);
     };
-    static const struct { u32 bit, down; } kButtons[] = {{1, 0x201}, {2, 0x204}, {4, 0x207}};
     // A press somewhere else than the mouse was, as the first one of a finger in a window: programs made with SDL take the place from
     // the move before it only.
-    if ((dx || dy) && !moved_only && ((buttons ^ old) & 7)) {
+    if ((dx || dy) && !moved_only && ((buttons ^ old) & kAllButtons)) {
         in.buttons = old;
         send(0x200);
         in.buttons = buttons;
@@ -660,17 +668,15 @@ void pointer(i32 x, i32 y, u32 buttons, const i32* moved = nullptr) {
         any = true;
         in.alt_alone = false;
         in.lang_pending = 0;
-        // RI_MOUSE_LEFT_BUTTON_DOWN 1, _UP 2, and so on for the right and the middle one
-        const u32 first = b.bit == 1 ? 1 : b.bit == 2 ? 4 : 0x10;
-        const bool quiet = raw_button((buttons & b.bit) ? first : first * 2, 0);
-        set_key(input_state().keys, static_cast<u8>(b.bit), (buttons & b.bit) != 0);  // VK_LBUTTON 1, VK_RBUTTON 2, VK_MBUTTON 4
+        const bool quiet = raw_button((buttons & b.bit) ? b.raw : b.raw * 2, 0);
+        set_key(input_state().keys, b.vk, (buttons & b.bit) != 0);
         if (b.bit == 1 && (buttons & 1)) {
             in.click = now_ms();
             in.click_in = w->hwnd;
             in.click_at_x = in.x;
             in.click_at_y = in.y;
         }
-        if (!quiet) send((buttons & b.bit) ? b.down : b.down + 1);
+        if (!quiet) send((buttons & b.bit) ? b.down : b.down + 1, b.which);
     }
     if (!any && !moved_only) send(0x200);
 }
@@ -729,10 +735,10 @@ void mouse_came(i32 x, i32 y, u32 buttons, const i32* moved, const Injected* by 
         m.msg = 0x200;
         if (!hook_mouse(m, by)) deliver_mouse(m);
     }
-    static constexpr u32 kDown[] = {0x201, 0x204, 0x207};
-    for (u32 i = 0; i < 3; ++i) {
-        if (!(changed & (1u << i))) continue;
-        m.msg = kDown[i] + ((buttons >> i & 1) ? 0 : 1);
+    for (auto& b : kButtons) {
+        if (!(changed & b.bit)) continue;
+        m.msg = b.down + ((buttons & b.bit) ? 0 : 1);
+        m.data = b.which << 16;
         if (!hook_mouse(m, by)) deliver_mouse(m);
     }
 }
@@ -754,10 +760,11 @@ void deliver_mouse(const LlMouse& m) {
     Input& in = input_state();
     static constexpr i32 kStays[2] = {};
     if (m.msg == 0x200) return pointer(m.to_x, m.to_y, in.buttons, m.relative ? m.by : nullptr);
-    if (m.msg >= 0x20A) return wheel(static_cast<i16>(m.data >> 16), m.msg == 0x20E);
-    const u32 bit = m.msg < 0x204 ? 1 : m.msg < 0x207 ? 2 : 4;
-    const bool down = m.msg == 0x201 || m.msg == 0x204 || m.msg == 0x207;
-    pointer(in.said_x, in.said_y, down ? in.buttons | bit : in.buttons & ~bit, m.relative ? kStays : nullptr);
+    if (m.msg == 0x20A || m.msg == 0x20E) return wheel(static_cast<i16>(m.data >> 16), m.msg == 0x20E);
+    for (auto& b : kButtons) {
+        if ((m.msg != b.down && m.msg != b.down + 1) || m.data >> 16 != b.which) continue;
+        pointer(in.said_x, in.said_y, m.msg == b.down ? in.buttons | b.bit : in.buttons & ~b.bit, m.relative ? kStays : nullptr);
+    }
 }
 
 void deliver_legacy_key(const LlKey& k) {
@@ -937,6 +944,9 @@ NTSYS(NtUserSendInput) {
                 if (flags & (2u << (2 * b))) buttons |= 1u << b;
                 if (flags & (4u << (2 * b))) buttons &= ~(1u << b);
             }
+            const u32 side = (u32(data) & 3) << 3;  // XBUTTON1, XBUTTON2
+            if (flags & 0x80 /*MOUSEEVENTF_XDOWN*/) buttons |= side;
+            if (flags & 0x100 /*MOUSEEVENTF_XUP*/) buttons &= ~side;
             const i32 by[2] = {(flags & 1) ? dx : 0, (flags & 1) ? dy : 0};
             if ((flags & 1) || buttons != input_state().told_buttons) mouse_came(x, y, buttons, (flags & 0x8001) == 0x8001 ? nullptr : by, &from);
             if (flags & 0x800) wheel_came(data, false, &from);

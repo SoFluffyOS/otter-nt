@@ -250,6 +250,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `dragged` | Programs that draw their own title bar have Windows move or size the window, and name no place for it |
 | `snapped` | A window that is dragged to an edge of the screen gets half of it, or all, and its own size again when it is dragged away |
 | `captured` | A window hears that it lost the mouse, also when Windows took it: to move the window, for a menu, a scroll bar, a button of the frame |
+| `sidebuttons` | The two buttons at a mouse's side: messages, keys, raw input, a hook, and the commands for back and forward |
 | `pictures` | A picture in the clipboard, given in one format and asked for in another |
 | `awake` | What programs ask of the display, and that it ends with the thread, the handle and the process |
 | `powersettings` | Who watches the source of power, the battery or the display hears the value at once, and when it changes |
@@ -326,8 +327,8 @@ app; Windows has to be installed in that one by hand, once.
 
 measures how fast programs are: the same work, built for ARM64, x64 and x86.
 
-Tests of the Android app and of the kernel on Android need a real phone. The emulator is not used: it has no GPU that PocketNT could draw with,
-and it ends when Windows reads the processor's cycle counter.
+Tests of the Android app and of the kernel on Android need a real phone. The emulator has no GPU that PocketNT could draw with, and ends
+when something reads the processor's cycle counter: the engine replaces these reads there, as on Linux (`counters_replaced` in `linux.hpp`).
 
 Without a phone, `PNT_DIR=… ./scripts/test_local.sh` runs the guest tests on an ARM64 computer with Linux, but for those of the
 GPU, sound and the network. GitHub does that for every pull request, with a Windows that `scripts/get_windows.py` and `pntsetup`

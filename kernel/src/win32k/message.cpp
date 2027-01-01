@@ -710,6 +710,9 @@ namespace {
 
 u32 g_beeps = 0;
 
+// WM_XBUTTONDOWN, UP and DBLCLK, and the same in a window's frame.
+bool side_button(u32 msg) { return in_range(msg, msg, 0x20B, 0x20D) || in_range(msg, msg, 0xAB, 0xAD); }
+
 void touch_does(Window* w, u64 hit, i32 x, i32 y) {
     // A finger that moves scrolls, but not where there is something to take hold of.
     // The last one is PocketNT's viewer of pictures, where a swipe is to the next one.
@@ -746,7 +749,8 @@ bool resolve_mouse(Call& c, Queue& q, Msg& m) {
         }
         return false;
     }
-    bool down = m.message == 0x201 || m.message == 0x204 || m.message == 0x207;
+    bool down = m.message == 0x201 || m.message == 0x204 || m.message == 0x207 || m.message == 0x20B;
+    const u64 which = side_button(m.message) ? m.wParam & 0xFFFF0000 : 0;  // of the two at the mouse's side
     u64 point = u64(u32(m.x) & 0xFFFF) | (u64(u32(m.y) & 0xFFFF) << 16);
     if (!captured && !enabled(w)) {
         // The owner of a modal dialog: a click brings the dialog up.
@@ -797,7 +801,7 @@ bool resolve_mouse(Call& c, Queue& q, Msg& m) {
             for (Window *k = w, *p; k->child() && (p = k->parent()) && p != desktop(); k = p) {
                 if (k->exstyle() & WS_EX_NOPARENTNOTIFY) continue;
                 Rect pc = p->client();
-                send_message(c, p, 0x210 /*WM_PARENTNOTIFY*/, m.message,
+                send_message(c, p, 0x210 /*WM_PARENTNOTIFY*/, m.message | which,
                              u64(u32(client_x(p, m.x)) & 0xFFFF) | (u64(u32(m.y - pc.top) & 0xFFFF) << 16));
                 if (w->dead) return false;
             }
@@ -825,16 +829,17 @@ bool resolve_mouse(Call& c, Queue& q, Msg& m) {
         m.lParam = u64(u32(client_x(w, m.x)) & 0xFFFF) | (u64(u32(m.y - cl.top) & 0xFFFF) << 16);
     } else {
         m.message = msg - 0x200 + 0xA0;
-        m.wParam = hit;
+        m.wParam = (hit & 0xFFFF) | which;
         m.lParam = point;
     }
     if (down) {
         Input& in = input_state();
-        bool again = in.click_hwnd == m.hwnd && in.click_msg == msg && m.time - in.click_time <= 500 &&
+        const u32 button = msg | static_cast<u32>(which);
+        bool again = in.click_hwnd == m.hwnd && in.click_msg == button && m.time - in.click_time <= 500 &&
                      std::abs(m.x - in.click_x) <= dp(8) && std::abs(m.y - in.click_y) <= dp(8);  // a finger is less exact
         if (again && (hit != 1 || (w->cls->style & 8 /*CS_DBLCLKS*/))) m.message += 2;
         in.click_hwnd = again ? 0 : m.hwnd;
-        in.click_msg = msg;
+        in.click_msg = button;
         in.click_time = m.time;
         in.click_x = m.x;
         in.click_y = m.y;
@@ -884,8 +889,8 @@ bool take_input(Call& c, Queue& q, u64 hwnd, u32 lo, u32 hi, bool remove, Msg& m
             } else {
                 struct { i32 x, y; u64 hwnd; u32 hit, pad; u64 extra; u32 data, pad2; } mh{};
                 mh.x = m.x, mh.y = m.y, mh.hwnd = m.hwnd;
-                mh.hit = m.message < 0x200 ? static_cast<u32>(m.wParam) : 1;
-                mh.data = m.message >= 0x20A ? static_cast<u32>(m.wParam) & 0xFFFF0000 : 0;
+                mh.hit = m.message < 0x200 ? static_cast<u32>(m.wParam) & 0xFFFF : 1;
+                mh.data = m.message >= 0x20A || side_button(m.message) ? static_cast<u32>(m.wParam) & 0xFFFF0000 : 0;
                 refused = call_hooks(c, WH_MOUSE, code, m.message, reinterpret_cast<u64>(&mh));
             }
             i = std::min(i, q.input.size());
@@ -910,6 +915,7 @@ bool take_input(Call& c, Queue& q, u64 hwnd, u32 lo, u32 hi, bool remove, Msg& m
                 const u32 which = m.message - (m.message >= 0x200 ? 0x200 : 0xA0);  // 1 down, 2 up, 3 twice, then the same for the others
                 static constexpr u8 kVk[] = {1, 2, 4};  // VK_LBUTTON, VK_RBUTTON, VK_MBUTTON
                 if (which >= 1 && which <= 9) set_key(q.keys, kVk[(which - 1) / 3], which % 3 != 2);
+                if (side_button(m.message)) set_key(q.keys, (m.wParam >> 16 & 2) ? 6 : 5, which != 0xC);  // VK_XBUTTON2, VK_XBUTTON1
             }
             // Nothing more to come: the thread's view of the keyboard is the current one.
             if (q.input.empty()) std::memcpy(q.keys, input_state().keys, sizeof q.keys);
@@ -1018,7 +1024,7 @@ void wait_for_message(Queue& q, u64 max_ms, u64 after) {
 
 bool wait_for_mouse(Queue& q, u32 seen, u64 max_ms) {
     q.looked = now_ms();
-    if (q.ev.seq.load() == seen && !(mouse_keys() & 0x13)) return false;  // MK_LBUTTON, MK_RBUTTON, MK_MBUTTON
+    if (q.ev.seq.load() == seen && !(mouse_keys() & 0x73)) return false;  // MK_LBUTTON, MK_RBUTTON, MK_MBUTTON, MK_XBUTTON1, MK_XBUTTON2
     const u32 depth = user_unlock_all();
     q.ev.wait(seen, max_ms);
     user_relock(depth);

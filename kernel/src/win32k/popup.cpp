@@ -663,10 +663,10 @@ struct Tracker {
                 post_quit(c, static_cast<i32>(m.wParam));
                 break;
             }
-            if (m.message >= 0x200 && m.message <= 0x20A) {
+            if (m.message >= 0x200 && m.message <= 0x20D) {
                 if (m.message == 0x20A) {
                     if (!levels.empty()) scroll_by(levels.back(), -static_cast<i16>(m.wParam >> 16) * dp(kRow) * 3 / 120);
-                } else {
+                } else if (m.message < 0x20A) {  // the buttons at the mouse's side do nothing in a menu
                     mouse(m);
                 }
             } else if (m.message == 0x100 || m.message == 0x104) {

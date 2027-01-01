@@ -120,7 +120,7 @@ std::string numbers(char what, std::initializer_list<i32> v) {
 //   i <x> <y> <w> <h> <x> <y> <w> <h>           the caret, and the window it is in
 //   g <1|2> <x> <y>             what a finger that moves does there: 1 scroll, 2 drag
 //   q <shape>                   the pointer (IDC_*), 0 for none
-//   c <x> <y> <buttons>         where the pointer is, in screen pixels; buttons: 1 left, 2 right, 4 middle
+//   c <x> <y> <buttons>         where the pointer is, in screen pixels; buttons: 1 left, 2 right, 4 middle, 8 back, 16 forward
 //   e | m                       a view's window is gone | was minimized
 //   b <0|1|2> <width> <height> <percent> <width> <height>  who draws its title bar: nobody, Windows, which the view leaves out, or the
 //                               program itself; the size it needs, with its dialogs, if it has just one, else 0 0; how large to show it, 100

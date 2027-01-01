@@ -92,6 +92,7 @@ if command -v zig >/dev/null; then
     guest dragged -luser32
     guest snapped -luser32
     guest captured -luser32
+    guest sidebuttons -luser32
     guest resting -luser32
     guest setcursor -luser32
     guest guards

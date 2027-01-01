@@ -21,8 +21,8 @@ namespace {
 constexpr u32 kServerMsgs[] = {
     0x0002, 0x0006, 0x000b, 0x000c, 0x000f, 0x0010, 0x0011, 0x0013, 0x0014, 0x0018, 0x0020, 0x0021,
     0x0024, 0x0046, 0x0050, 0x0051, 0x007f, 0x0080, 0x0081, 0x0082, 0x0083, 0x0084, 0x0085, 0x0086, 0x0088, 0x00a1, 0x00a2,
-    0x00a3, 0x00a5, 0x0100, 0x0104, 0x0105, 0x0106, 0x0112, 0x001f, 0x007b, 0x0205, 0x020a, 0x020e, 0x0313,
-    0x0317,
+    0x00a3, 0x00a5, 0x00ac, 0x0100, 0x0104, 0x0105, 0x0106, 0x0112, 0x001f, 0x007b, 0x0205, 0x020a, 0x020c, 0x020e, 0x0313,
+    0x0317, 0x0319,
 };
 
 i32 lo16(u64 v) { return static_cast<i16>(v & 0xFFFF); }
@@ -252,7 +252,13 @@ u64 def_window_proc(Call& c, Window* w, u32 msg, u64 wp, u64 lp, bool ansi) {
     case 0xa5:  // WM_NCRBUTTONUP
         send_message(c, w, 0x7b, w->hwnd, lp);
         return 0;
-    case 0x20a: case 0x20e:  // WM_MOUSEWHEEL, WM_MOUSEHWHEEL
+    case 0x20c: case 0xac: {  // WM_XBUTTONUP, WM_NCXBUTTONUP: back or forward, for programs that know these as commands
+        const u64 command = (wp >> 16 & 0xFFFF) == 1 ? 1 : 2;  // APPCOMMAND_BROWSER_BACKWARD, _FORWARD
+        const u64 keys = msg == 0x20c ? wp & 0xFFFF : mouse_keys();
+        send_message(c, w, 0x319 /*WM_APPCOMMAND*/, w->hwnd, (command | 0x8000 /*FAPPCOMMAND_MOUSE*/) << 16 | keys);
+        return 0;
+    }
+    case 0x20a: case 0x20e: case 0x319:  // WM_MOUSEWHEEL, WM_MOUSEHWHEEL, WM_APPCOMMAND
         return forward(c, w, msg, wp, lp);
     case 0x1f:  // WM_CANCELMODE
         if (Queue& q = queue_of(w->tid); q.capture == w->hwnd) {

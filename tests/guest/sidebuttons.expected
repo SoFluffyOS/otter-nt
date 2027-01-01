@@ -1,0 +1,43 @@
+window: button 1 down, keys 20, held 1
+window: button 1 up, keys 0, held 0
+window: command 1, by 8000, from the window
+window: button 2 down, keys 40, held 1
+window: button 2 up, keys 0, held 0
+window: command 2, by 8000, from the window
+window: button 2 twice, keys 40, held 1
+window: button 2 up, keys 0, held 0
+window: command 2, by 8000, from the window
+-- together with the left one
+window: button 1 down, keys 21, held 1
+window: button 1 up, keys 1, held 0
+window: command 1, by 8000, from the window
+held: 0 0
+-- in a child
+window: button 1 in a child
+child: button 1 down, keys 20, held 1
+child: button 1 up, keys 0, held 0
+child: command 1, by 8000, from the child
+window: command 1, by 8000, from the child
+-- in the frame
+window: frame, button 2 down, part 2
+window: frame, button 2 up, part 2
+window: command 2, by 8000, from the window
+-- raw, and a hook
+hook: 20b, button 1
+raw 40
+window: button 1 down, keys 20, held 1
+hook: 20c, button 1
+raw 80
+window: button 1 up, keys 0, held 0
+window: command 1, by 8000, from the window
+hook: 20b, button 2
+raw 100
+window: button 2 down, keys 40, held 1
+hook: 20c, button 2
+raw 200
+window: button 2 up, keys 0, held 0
+window: command 2, by 8000, from the window
+-- a hook that keeps them
+hook: 20b, button 1
+hook: 20c, button 1
+[exit 0]
