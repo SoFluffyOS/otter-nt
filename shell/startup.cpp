@@ -73,15 +73,16 @@ static void wake_network_list() {
     CoUninitialize();
 }
 
-void start() {
-    HANDLE t = CreateThread(nullptr, 0, [](void *) -> DWORD {
+void start(bool programs) {
+    HANDLE t = CreateThread(nullptr, 0, [](void *programs) -> DWORD {
         Sleep(2000);  // the desktop first
         wake_network_list();
+        if (!programs) return 0;
         run_list(HKEY_LOCAL_MACHINE, KEY_WOW64_64KEY, L"Run");
         run_list(HKEY_LOCAL_MACHINE, KEY_WOW64_32KEY, L"Run32");
         run_list(HKEY_CURRENT_USER, 0, L"Run");
         return 0;
-    }, nullptr, 0, nullptr);
+    }, reinterpret_cast<void *>(static_cast<INT_PTR>(programs)), 0, nullptr);
     if (t) CloseHandle(t);
 }
 

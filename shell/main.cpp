@@ -366,10 +366,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR line, int) {
     // One shell per session: a second one's desktop would lie on top of all windows. Held until this process ends.
     CreateMutexW(nullptr, TRUE, L"Local\\PocketNT.Shell");
     const bool first = GetLastError() != ERROR_ALREADY_EXISTS;
-    // edge PIXELS [dark|light]: how much of the left and the right is lost to the round corners of the screen, and the colours.
-    if (args && (count == 3 || count == 4) && !wcscmp(args[1], L"edge")) {
+    // edge PIXELS [dark|light [alone]]: how much of the left and the right is lost to the round corners of the screen, and the
+    // colours. alone: what wants to start with Windows does not, as when Windows runs for the one program that the user opened.
+    bool alone = false;
+    if (args && count >= 3 && count <= 5 && !wcscmp(args[1], L"edge")) {
         int edge = std::max(0, _wtoi(args[2]));
-        if (count == 4) ui::keep_theme(args[3]);
+        if (count >= 4) ui::keep_theme(args[3]);
+        alone = count == 5 && !wcscmp(args[4], L"alone");
         // One that starts at this moment has no taskbar yet.
         for (int i = 0; !first && i < 100 && !FindWindowW(L"Shell_TrayWnd", nullptr); ++i) Sleep(100);
         if (HWND bar = FindWindowW(L"Shell_TrayWnd", nullptr)) {
@@ -409,7 +412,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR line, int) {
     }
     set_up_folders();
     native::start();
-    startup::start();
+    startup::start(!alone);
     loop(desktop);
     OleUninitialize();
     return 0;
