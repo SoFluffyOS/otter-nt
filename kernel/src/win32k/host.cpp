@@ -12,6 +12,7 @@
 //                     L <klid> <only>                        keyboard after a switch, or the only one for Ctrl+Shift
 //                     n <count>                              visible top-level windows
 //                     p <text>                               the clipboard's text (\n, \\ escaped)
+//                     P <text>                               a password there, not to be shown or kept; empty: it is gone
 //                     a 1                                    a program records: the microphone is needed
 //                     y <0|1>                                whether a program needs the screen to stay on
 //                     s <verb> <path or address>             Android is to open or share a file
@@ -623,16 +624,24 @@ struct Outside {
     };
     u32 clip = 0, notify_seq = 0;
     i32 count = -1;
-    bool records = false, shell = false;
+    bool records = false, shell = false, secret = false;
     std::map<u64, Known> windows;
     std::map<std::pair<u64, u32>, u32> trays;
     void look(std::vector<std::string>& out) {
         if (!ready()) return;
-        if (session_has(SLOT_CLIPBOARD) && clipboard_sequence() != clip) {
+        // Not before its program is done: that a text is a password comes after the text.
+        if (session_has(SLOT_CLIPBOARD) && clipboard_sequence() != clip && !clipboard_busy()) {
             clip = clipboard_sequence();
             std::u16string s;
-            if (auto image = clipboard_image(); !image.empty()) out.push_back(std::move(image));
-            else if (clipboard_text(s) && s.size() < 100000) out.push_back("p " + escape(s));
+            const bool had_secret = std::exchange(secret, false);
+            if (auto image = clipboard_image(); !image.empty()) {
+                out.push_back(std::move(image));
+            } else if (!clipboard_from_phone() && clipboard_text(s) && s.size() < 100000) {
+                secret = !s.empty() && clipboard_secret();
+                out.push_back((secret ? "P " : "p ") + escape(s));
+            } else if (had_secret && clipboard_empty()) {
+                out.push_back("P ");
+            }
         }
         i32 n = 0;
         std::map<u64, Known> now;

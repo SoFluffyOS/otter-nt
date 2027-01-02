@@ -76,7 +76,8 @@ final class Link {
 
         default void onImage(String line) { }
 
-        default void onClipboard(String text) { }
+        /** secret: a password, as its program says. An empty one is no longer there. */
+        default void onClipboard(String text, boolean secret) { }
 
         /** A window is new, or has another title or state. */
         default void onWindow(long hwnd, boolean minimized, String program, String title) { }
@@ -374,7 +375,8 @@ final class Link {
                 listener.onImage(line);
                 break;
             case 'p':
-                listener.onClipboard(unescape(line.substring(2)));
+            case 'P':
+                listener.onClipboard(unescape(line.substring(2)), line.charAt(0) == 'P');
                 break;
             default:
         }

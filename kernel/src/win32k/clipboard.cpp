@@ -202,7 +202,10 @@ u32 clipboard_sequence() { return clip().sequence; }
 
 void clipboard_gone(u32 pid) {
     Clip& k = clip();
-    if (Queue* q = find_queue(k.open_thread); k.open_thread && (!q || q->pid == pid)) k.open_thread = 0;
+    if (Queue* q = find_queue(k.open_thread); k.open_thread && (!q || q->pid == pid)) {
+        k.open_thread = 0;
+        display().ev.notify_all();
+    }
     std::erase_if(k.items, [](ClipItem* i) {
         if (!i->delayed || window(clip().owner)) return false;
         drop(i);
@@ -287,12 +290,36 @@ bool clipboard_text(std::u16string& s) {
     return true;
 }
 
+bool clipboard_from_phone() {
+    ClipItem* i = source(13);
+    return i && i->from_phone;
+}
+
+bool clipboard_empty() { return clip().items.empty(); }
+
+// A program has it open still, and may have more to say about what it copied. One that ended has not.
+bool clipboard_busy() { return clip().open_thread && find_queue(clip().open_thread); }
+
+// Password managers put one of these beside a password, to keep it out of histories and away from what looks on.
+bool clipboard_secret() {
+    for (const char16_t* name : {u"ExcludeClipboardContentFromMonitorProcessing", u"Clipboard Viewer Ignore"}) {
+        u16 format = 0;
+        if (nt_success(atom_find(user_atoms(), name, format)) && find(format)) return true;
+    }
+    // A number: 0 says no.
+    u16 format = 0;
+    if (!nt_success(atom_find(user_atoms(), u"CanIncludeInClipboardHistory", format))) return false;
+    ClipItem* i = find(format);
+    u64 obj = i && i->global ? handle_object(i->handle, TYPE_CLIPDATA) : 0;
+    return obj && *gp<u64>(obj + 8) >= 4 && *gp<u32>(obj + 16) == 0;
+}
+
 void clipboard_set_text(const std::u16string& s) {
     clear();
     clip().owner = 0;
     auto* i = shm_new<ClipItem>();
     i->format = 13;
-    i->global = true;
+    i->global = i->from_phone = true;
     i->handle = mem_handle(s.c_str(), (s.size() + 1) * 2);
     put(i);
     announce();
@@ -321,6 +348,7 @@ NTSYS(NtUserCloseClipboard) {
     }
     k.open_thread = 0;
     k.open_window = 0;
+    display().ev.notify_all();  // the phone is told now (host.cpp)
     announce();
     return 1;
 }

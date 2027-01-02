@@ -660,6 +660,10 @@ u32 clipboard_sequence();
 std::string clipboard_image();
 void clipboard_set_image(const std::string& line);
 bool clipboard_text(std::u16string& s);  // for the outside
+bool clipboard_from_phone();                 // its text came from outside
+bool clipboard_empty();
+bool clipboard_busy();
+bool clipboard_secret();                     // a password, as its program says
 void clipboard_set_text(const std::u16string& s);
 void clipboard_gone(u32 pid);
 void cursors_gone(u32 pid);

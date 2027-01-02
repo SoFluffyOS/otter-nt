@@ -136,7 +136,7 @@ static void failed(const char* text) {
         [self giveClipboard];
         for (NSArray* p in _later) [_session run:p];
         [_later removeAllObjects];
-    } else if ([line hasPrefix:@"p "]) {
+    } else if ([line hasPrefix:@"p "] || ([line hasPrefix:@"P "] && line.length > 2)) {
         NSMutableString* t = [NSMutableString string];
         for (NSUInteger i = 2; i < line.length; i++) {
             unichar c = [line characterAtIndex:i];

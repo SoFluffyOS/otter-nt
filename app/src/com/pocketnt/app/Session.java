@@ -9,7 +9,9 @@ import android.net.ConnectivityManager;
 import android.net.LinkProperties;
 import android.net.Network;
 import android.os.BatteryManager;
+import android.os.Build;
 import android.content.ClipData;
+import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.ComponentName;
 import android.content.Context;
@@ -20,6 +22,7 @@ import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PersistableBundle;
 import android.util.Log;
 import android.widget.Toast;
 
@@ -709,15 +712,31 @@ final class Session implements Link.Listener {
     }
 
     private String shared;  // what both clipboards hold
+    private long secretSince = -1;  // when a password went from Windows to Android's clipboard
 
     @Override
-    public void onClipboard(String text) {
+    public void onClipboard(String text, boolean secret) {
         main.post(() -> {
+            if (secret && text.isEmpty()) {
+                // Only while it is there: without focus Android does not say.
+                ClipDescription now = clipboard.getPrimaryClipDescription();
+                if (Build.VERSION.SDK_INT >= 28 && now != null && now.getTimestamp() == secretSince) clipboard.clearPrimaryClip();
+                return;
+            }
             if (text.equals(shared)) return;  // our own, coming back
             ++clipVersion;
             picture = null;
             shared = text;
-            clipboard.setPrimaryClip(ClipData.newPlainText("PocketNT", text));
+            ClipData clip = ClipData.newPlainText("PocketNT", text);
+            if (secret) {
+                // ClipDescription.EXTRA_IS_SENSITIVE: Android and keyboards do not show it then.
+                PersistableBundle extras = new PersistableBundle();
+                extras.putBoolean("android.content.extra.IS_SENSITIVE", true);
+                clip.getDescription().setExtras(extras);
+            }
+            clipboard.setPrimaryClip(clip);
+            ClipDescription now = secret ? clipboard.getPrimaryClipDescription() : null;
+            secretSince = now == null ? -1 : now.getTimestamp();
         });
     }
 

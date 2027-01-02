@@ -460,7 +460,7 @@ struct App {
             give_clipboard();
             for (auto& p : later) session->run(p);
             later.clear();
-        } else if (s.starts_with("p ")) {
+        } else if (s.starts_with("p ") || (s.starts_with("P ") && s.size() > 2)) {
             std::string t;
             for (size_t i = 2; i < s.size(); ++i) {
                 if (s[i] == '\\' && i + 1 < s.size()) t += s[++i] == 'n' ? '\n' : s[i];
