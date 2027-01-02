@@ -14,6 +14,7 @@ This branch, `otter`, is PocketNT at [`a9512cf2`](https://github.com/everettjf/P
 - **Text in games.** The widths of letters are in whole pixels, so games that keep letters in a texture don't show a piece of the next one. A letter that a program asks for with a matrix is sized, turned and mirrored as it says.
 - **Installing from pieces.** `pntsetup` can take Microsoft's image in pieces while they come, says which ones it needs, and goes on with what a stopped install unpacked.
 - **Android's emulator** runs Windows. It ended when something read the processor's cycle counter.
+- **Passwords.** The engine says which text on the clipboard a password manager marked as a password, and when it is gone again. Text that came from the phone is not sent back to it.
 - **File Explorer** and the games of Steam are in the list of programs.
 
 `kernel/src/win32k/host.cpp` describes what this adds to the messages between the engine and the app. Please report problems with Otter [to Otter](https://github.com/SoFluffyOS/otter/issues), not to PocketNT.
