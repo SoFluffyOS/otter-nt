@@ -290,6 +290,12 @@ bool clipboard_text(std::u16string& s) {
     return true;
 }
 
+// Without the returns that Windows has at the ends of lines.
+static std::u16string lines_of(std::u16string s) {
+    std::erase(s, u'\r');
+    return s;
+}
+
 bool clipboard_from_phone() {
     ClipItem* i = source(13);
     return i && i->from_phone;
@@ -315,6 +321,9 @@ bool clipboard_secret() {
 }
 
 void clipboard_set_text(const std::u16string& s) {
+    // What a program here copied, coming back: it stays that program's, which may take it back.
+    std::u16string now;
+    if (clipboard_text(now) && lines_of(now) == lines_of(s)) return;
     clear();
     clip().owner = 0;
     auto* i = shm_new<ClipItem>();

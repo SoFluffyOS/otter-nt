@@ -633,7 +633,7 @@ struct Outside {
         if (session_has(SLOT_CLIPBOARD) && clipboard_sequence() != clip && !clipboard_busy()) {
             clip = clipboard_sequence();
             std::u16string s;
-            const bool had_secret = std::exchange(secret, false);
+            const bool had_secret = std::exchange(secret, clipboard_from_phone() && secret);
             if (auto image = clipboard_image(); !image.empty()) {
                 out.push_back(std::move(image));
             } else if (!clipboard_from_phone() && clipboard_text(s) && s.size() < 100000) {
